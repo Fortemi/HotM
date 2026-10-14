@@ -17,6 +17,15 @@ function normalizeFixtureEvent(eventType: string) {
 }
 
 describe('realtimeEventBus', () => {
+  it('preserves canonical archive metadata from the envelope through normalization', () => {
+    const fixture = asyncApiCaseByEventType.get('note.created')!;
+    const event = normalizeTransportEvent({ ...fixture.envelope,
+      memory: 'research', archive_name: 'research', archive_schema: 'archive_research',
+    });
+    expect(event).toMatchObject({ type: 'NoteCreated', memory: 'research',
+      archive_name: 'research', archive_schema: 'archive_research' });
+  });
+
   it('normalizes transport payload into typed event', () => {
     const event = normalizeTransportEvent({
       event_type: 'NoteUpdated',

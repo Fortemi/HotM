@@ -12,6 +12,7 @@ import { getActiveMemory } from '@/api/memory-context';
 import { getDataApiEndpoint, subscribeDataContextChanges } from '@/api/data-context';
 import { resolveRealtimeArchive } from '@/api/realtime-context';
 import { ApiError, ContractDecodeError } from '@/api/errors';
+import { SystemCompatibilityContractError } from '@/api/systemCompatibilityError';
 import { api } from '@/api';
 
 export interface WsActiveJob {
@@ -48,6 +49,7 @@ export type RealtimeConnectionState =
   | 'reconnecting'
   | 'stale'
   | 'auth-required'
+  | 'tenant-context-unavailable'
   | 'incompatible';
 export interface UseWebSocketState {
   connected: boolean;
@@ -345,9 +347,9 @@ class WebSocketService {
 
     // New views must not overwrite a terminal SSE result without a new stream.
     // Explicit close/reset still permits reconnecting with a changed session.
-    if (this.eventsClient && (
+    if (this.connectionState === 'tenant-context-unavailable' || (this.eventsClient && (
       this.connectionState === 'auth-required' || this.connectionState === 'incompatible'
-    )) {
+    ))) {
       return Promise.resolve();
     }
 
@@ -369,12 +371,22 @@ class WebSocketService {
 
       const compatibility = await api.compatibilityGate.preflight();
       if (!current()) return;
+      // At fbc531c865492e9c1cc1cb639a52b5248d536a3d, /me omits the
+      // verified tenant. External OIDC/PAT streams carry it, so neither a
+      // decoded token hint nor the first event can safely bind this session.
+      if (compatibility.auth.mode === 'external_oidc') {
+        this.notifyConnectionState('tenant-context-unavailable');
+        return;
+      }
       this.anonymousLocalAdvertised = !compatibility.auth.required
         && compatibility.auth.mode === 'anonymous_local';
       const context: EventsClientOptions = {
         authorization: token ? `Bearer ${token}` : null, memory, tenantId,
+        allowTenantless: ['anonymous_local', 'oauth'].includes(compatibility.auth.mode)
+          && compatibility.deployment?.mode !== 'hosted_multi_tenant'
+          && compatibility.auth.tenant_context_available === false,
       };
-      if (token && tenantId) {
+      if ((token && (tenantId || context.allowTenantless)) || (memory && context.allowTenantless)) {
         Object.assign(context, await resolveRealtimeArchive(api.archives, memory));
         if (!current()) return;
       }
@@ -398,7 +410,8 @@ class WebSocketService {
       this.transportMode = 'none';
       this.notifyConnection(false);
       this.notifyConnectionState(error instanceof ApiError && [401, 403].includes(error.statusCode)
-        ? 'auth-required' : error instanceof ContractDecodeError ? 'incompatible' : 'disconnected');
+        ? 'auth-required' : error instanceof ContractDecodeError || error instanceof SystemCompatibilityContractError
+          ? 'incompatible' : 'disconnected');
       console.error('Realtime context admission failed');
     }).finally(() => {
       if (generation === this.contextGeneration) this.connectionPromise = null;

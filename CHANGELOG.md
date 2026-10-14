@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Preserve Fortemi event `archive_name` and `archive_schema`, match canonical
+  archive schemas with admitted single-tenant legacy name/schema fallback;
+  reject hosted tenantless metadata and block external OIDC/PAT realtime with
+  a clear status until Fortemi exposes verified tenant identity (#322; Fortemi#1204).
+  Hosted tenant filtering and `Last-Event-ID` replay remain enforced.
 - Admit Fortemi external OIDC and single-tenant OAuth compatibility metadata in
   both UI and agent-proxy (#321; Fortemi/fortemi#1203). External OIDC requires
   verifier contract `3.0.0` or `4.0.0`, profile `rust-node-jwt-v1`, an HTTPS
@@ -18,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Verification
 
+- Refresh the independent producer event fixture pin to Fortemi
+  `b3ed9ee42e756093eccac7d03fcc99b3eeb6d2cd`; cover default and named single-tenant
+  archives, legacy envelopes, hosted mismatches, and replay through mocked streams.
 - Pin the four Fortemi-owned auth fixtures and their source revision; cover each
   mode, malformed discovery metadata, hosted tuple rejection, and proxy caching.
 

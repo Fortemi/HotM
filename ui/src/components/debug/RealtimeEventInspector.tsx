@@ -82,6 +82,12 @@ export function RealtimeEventInspector() {
             <Badge variant="outline">buffer: {events.length}/{MAX_EVENTS}</Badge>
           </div>
 
+          {connectionState === 'tenant-context-unavailable' && (
+            <p role="status" className="text-sm text-destructive">
+              Realtime is unavailable because Fortemi does not expose this session’s verified tenant context.
+            </p>
+          )}
+
           <div className="space-y-2">
             <div className="text-sm font-medium">Subscribed event types</div>
             <div className="flex flex-wrap gap-1">

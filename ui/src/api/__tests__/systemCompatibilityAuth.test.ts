@@ -96,6 +96,9 @@ describe('Fortemi auth-mode compatibility (HotM #321)', () => {
     { authority_release: undefined },
     { authority_release: 'v2026.10.2' },
     { required: false },
+    { tenant_context_available: false },
+    { tenant_context_available: undefined },
+    { tenant_context_available: 'true' },
   ])('retains hosted tuple rejection for %j', overrides => {
     expectAuthRejection({ ...authFixture.modes.hosted_oauth, ...overrides });
   });
@@ -112,6 +115,15 @@ describe('Fortemi auth-mode compatibility (HotM #321)', () => {
   it('rejects anonymous local metadata that requires authentication', () => {
     expectAuthRejection({ ...authFixture.modes.anonymous_local, required: true });
   });
+
+  it.each(['hosted_oauth', 'oauth', 'anonymous_local'] as const)(
+    'rejects tenantless compatibility on a hosted deployment (%s)', mode => {
+      expect(() => normalizeSystemCompatibility({
+        ...compatibilityFixture({ ...authFixture.modes[mode], tenant_context_available: false }),
+        deployment: { mode: 'hosted_multi_tenant', edition: 'enterprise', hosted_multi_tenant_ready: true },
+      }, '2026.7.1')).toThrowError(expect.objectContaining({ code: 'unsupported_auth_contract' }));
+    },
+  );
 
   it.each(Object.values(authFixture.modes))('keeps the accepted revision unchanged for %j', auth => {
     expect(() => normalizeSystemCompatibility({

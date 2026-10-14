@@ -15,7 +15,16 @@ npm run test:realtime
 - Duplicate suppression (`event_id`) and burst coalescing
 - HallOfMind non-initiator convergence (`NoteCreated`, `NoteUpdated`, `NoteDeleted`)
 - Attachments panel reactive refresh behavior
-- SSE replay cursor reconnect path (`last_event_id`)
+- SSE replay cursor reconnect path (`Last-Event-ID` header)
+- Canonical `archive_schema` matching with legacy `memory` fallback; envelope
+  `archive_name` and `archive_schema` preserved in normalized events
+- Tenantless legacy streams admitted only for `anonymous_local`/single-tenant
+  `oauth` with explicit `tenant_context_available: false`; default `public` and
+  named archives, including legacy request names that differ from their schemas
+- Hosted false/missing tenant capability rejection; strict hosted schema and
+  tenant checks on live delivery and replay
+- External OIDC/PAT attributed delivery/replay rejected before opening SSE with
+  a persistent `tenant-context-unavailable` status and explanation
 - Auth-required classification for reachable Fortemi sessions whose notes or
   SSE requests return `401` or `403`
 - Native EventSource visible-status probing so same-origin `401`/`403`/`410`
@@ -56,7 +65,8 @@ The realtime suite is executed in the `quality-gate` job (`.gitea/workflows/ui-c
 ### Additional subscribers after terminal status
 
 Opening the Realtime Activity drawer subscribes another view to the shared
-transport. It must preserve an existing `auth-required` or `incompatible` state,
+transport. It must preserve an existing `auth-required`, `incompatible`, or
+`tenant-context-unavailable` state,
 without a fresh compatibility request or replacing the status with `connecting`.
 An explicit close/reset still permits a new transport with updated credentials.
 
@@ -65,3 +75,29 @@ tuple and confirms that SSE requests actually occur. It covers 401, 403,
 observable SSE 410, opaque legacy WebSocket failure, and unreachable health
 (including `/healthz`). The 410 assertion uses the activity drawer on desktop and
 mobile because the compact header badge is hidden on narrow viewports.
+
+The same browser spec covers default and named tenantless archive events, legacy
+envelopes, hosted tenant mismatch/missing-tenant rejection, and replay requests
+with `Last-Event-ID`. Run both workflow viewports with:
+
+```bash
+cd ui
+npx playwright test --config scripts/playwright-mocked-ci.config.cjs realtime-auth-status.spec.ts
+```
+
+The producer fixture receipt is independently pinned to Fortemi
+`b3ed9ee42e756093eccac7d03fcc99b3eeb6d2cd`, including its AsyncAPI bytes. Its 48
+example payloads remain legacy-compatible; the archive regressions add envelope
+attribution at mocked stream boundaries. Older tenantless envelopes from
+explicitly admitted single-tenant legacy sessions match `memory` against either
+the server-resolved name or schema. A supplied `archive_schema` always requires
+canonical matching, as does hosted legacy `memory`. Names never imply schemas.
+These checks cover consumer behavior with mocked network boundaries.
+
+External OIDC/PAT realtime remains unavailable because the inspected server
+identity contract omits the verified tenant. The activity drawer explains this
+status without reporting a connected stream or silently discarding events.
+Fortemi must add a versioned, pinned `/api/v1/me` response field `tenant_id`
+(non-null verified tenant UUID, equal to SSE attribution for OIDC and PATs)
+before HotM can bind and admit these streams. See the round-2 source pins and
+field inventory in the SAD addendum; this does not add sign-in behavior.

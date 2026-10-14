@@ -170,6 +170,89 @@ describe('events client replay handling', () => {
     client.close();
   });
 
+  it.each([
+    { name: 'public', legacyMemory: null },
+    { name: 'research', legacyMemory: null },
+    { name: 'research', legacyMemory: 'research' },
+    { name: 'research', legacyMemory: 'archive_research' },
+  ])('replays tenantless $name events (legacyMemory=$legacyMemory)', async ({ name, legacyMemory }) => {
+    const schema = name === 'public' ? 'public' : 'archive_research';
+    const envelope = {
+      event_type: 'note.created', memory: legacyMemory ?? name,
+      ...(!legacyMemory ? { archive_name: name, archive_schema: schema } : {}),
+      payload: { type: 'NoteCreated', note_id: 'n-1' },
+    };
+    const frame = (id: string, scope = schema) =>
+      `id: ${id}\nevent: note.created\ndata: ${JSON.stringify({ ...envelope,
+        ...(legacyMemory ? { memory: scope === schema ? legacyMemory : scope } : { archive_schema: scope }),
+      })}\n\n`;
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(frame('accepted') + frame('foreign', 'archive_other')))
+      .mockResolvedValueOnce(new Response(frame('replayed')))
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    const handler = vi.fn();
+    const statuses: EventsClientStatus[] = [];
+    const client = createEventsClient('http://localhost:3000/api/v1', {
+      authorization: 'Bearer personal-token', allowTenantless: true,
+      memory: name, memorySchema: schema,
+      onStatusChange: status => statuses.push(status),
+    });
+    client.subscribe(handler);
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    expect(client.replayCursor).toBe('accepted');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler.mock.calls[1][0]).toMatchObject({
+      ...(!legacyMemory ? { archive_name: name, archive_schema: schema } : {}),
+      memory: legacyMemory ?? name, event_id: 'replayed',
+    });
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Last-Event-ID')).toBe('accepted');
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('X-Fortemi-Memory')).toBe(name);
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer personal-token');
+    expect(MockEventSource.instances).toHaveLength(0);
+    expect(statuses).toContain('connected');
+    expect(statuses).not.toContain('auth-required');
+    client.close();
+  });
+
+  it('rejects attributed events in a tenantless session', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(
+      'id: foreign\nevent: note.created\ndata: {"event_type":"note.created","archive_schema":"public","tenant_id":"foreign","payload":{"type":"NoteCreated"}}\n\n',
+    )));
+    const handler = vi.fn();
+    const statuses: EventsClientStatus[] = [];
+    const client = createEventsClient('http://localhost:3000/api/v1', {
+      authorization: 'Bearer personal-token', allowTenantless: true, memorySchema: 'public',
+      onStatusChange: status => statuses.push(status),
+    });
+    client.subscribe(handler);
+    await vi.waitFor(() => expect(statuses).toContain('connected'));
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+    client.close();
+  });
+
+  it('rejects an unbound hosted stream even when no bearer is present and the server returns 200', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      'id: unbound\nevent: note.created\ndata: {"event_type":"note.created","archive_schema":"public","payload":{"type":"NoteCreated"}}\n\n',
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const handler = vi.fn();
+    const statuses: EventsClientStatus[] = [];
+    const client = createEventsClient('http://localhost:3000/api/v1', {
+      allowTenantless: false, onStatusChange: status => statuses.push(status),
+    });
+    client.subscribe(handler);
+    await vi.waitFor(() => expect(statuses).toContain('auth-required'));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(statuses).not.toContain('connected');
+    client.close();
+  });
+
   it('allows a new authenticated subscription to resume realtime after auth-required', async () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('', { status: 401, statusText: 'Unauthorized' }))
@@ -269,6 +352,8 @@ describe('events client replay handling', () => {
       event_type: 'note.created',
       occurred_at: '2026-07-17T12:00:00Z',
       memory: 'mem-xyz',
+      archive_name: 'Research Notes',
+      archive_schema: 'mem-xyz',
       tenant_id: 'tenant-1',
       actor: { kind: 'user', id: 'user-abc', name: 'Ada' },
       entity_type: 'note',
@@ -292,6 +377,8 @@ describe('events client replay handling', () => {
         title: 'Test Note',
         actor: { kind: 'user', id: 'user-abc', name: 'Ada' },
         memory: 'mem-xyz',
+        archive_name: 'Research Notes',
+        archive_schema: 'mem-xyz',
         tenant_id: 'tenant-1',
         entity_type: 'note',
         entity_id: 'n-1',
@@ -364,6 +451,39 @@ describe('events client replay handling', () => {
     expect(eventMatchesRealtimeContext({ type: 'resync_required', tenant_id: 'foreign' }, context)).toBe(false);
     expect(eventMatchesRealtimeContext({ type: 'events.lagged', memory: 'foreign' }, context)).toBe(false);
     expect(eventMatchesRealtimeContext({ type: 'queue.status' }, context)).toBe(false);
+  });
+
+  it('prefers archive_schema over legacy memory and preserves legacy fallback', () => {
+    const context = { memory: 'research', memorySchema: 'archive_research', tenantId: 'tenant-a' };
+    const event = { type: 'note.updated', memory: 'research', archive_name: 'research',
+      archive_schema: 'archive_research', tenant_id: 'tenant-a' };
+    expect(eventMatchesRealtimeContext(event, context)).toBe(true);
+    expect(eventMatchesRealtimeContext({ ...event, archive_schema: 'other' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ ...event, tenant_id: 'tenant-b' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ ...event, tenant_id: undefined }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ type: 'note.updated', memory: 'archive_research', tenant_id: 'tenant-a' }, context)).toBe(true);
+    expect(eventMatchesRealtimeContext({ ...event, archive_schema: null, memory: 'archive_research' }, context)).toBe(true);
+    expect(eventMatchesRealtimeContext({ ...event, type: 'resync_required', archive_schema: 'other' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ type: 'note.updated', memory: 'public' }, { memorySchema: 'public' })).toBe(true);
+  });
+
+  it('allows legacy request names only for explicitly admitted tenantless events', () => {
+    const context = { memory: 'research', memorySchema: 'archive_research', allowTenantless: true };
+    const legacy = { type: 'note.updated', memory: 'research' };
+    expect(eventMatchesRealtimeContext(legacy, context)).toBe(true);
+    expect(eventMatchesRealtimeContext({ ...legacy, memory: 'archive_research' }, context)).toBe(true);
+    expect(eventMatchesRealtimeContext({ ...legacy, memory: 'other' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ ...legacy, archive_schema: 'other' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ ...legacy, archive_schema: '' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext(legacy, { ...context, allowTenantless: false })).toBe(false);
+    expect(eventMatchesRealtimeContext(legacy, { ...context, allowTenantless: undefined })).toBe(false);
+    expect(eventMatchesRealtimeContext({ ...legacy, tenant_id: 'tenant-a' }, context)).toBe(false);
+    expect(eventMatchesRealtimeContext({ ...legacy, tenant_id: 'tenant-a' }, {
+      ...context, tenantId: 'tenant-a',
+    })).toBe(false);
+    expect(eventMatchesRealtimeContext({ type: 'note.updated' }, {
+      memorySchema: 'archive_research', allowTenantless: true,
+    })).toBe(false);
   });
 
   it('extracts event_id from envelope payload for replay cursor', () => {

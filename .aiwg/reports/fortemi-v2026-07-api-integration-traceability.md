@@ -501,3 +501,54 @@ runtime verifier parity, live admission and hosted isolation remain independent.
 Local validation: UI 2,231 passed / 0 failed across 145 files; agent-proxy 275
 passed / 0 failed across 15 files. Both package typechecks pass with zero
 diagnostics, and the producer compatibility/auth-fixture verifier passes.
+
+## Archive event attribution (HotM #322, 2026-10-14)
+
+Fortemi/fortemi#1204 at `b3ed9ee42e756093eccac7d03fcc99b3eeb6d2cd` adds optional `archive_name`
+and `archive_schema` to EventEnvelope, retaining payload revision 1 and legacy
+`memory`. HotM preserves these fields and matches a supplied `archive_schema`
+strictly against the server-resolved canonical schema. Hosted sessions also
+require canonical matching for legacy `memory`. Explicitly admitted tenantless
+single-tenant legacy envelopes without `archive_schema` may instead match either
+the server-resolved request name or canonical schema. Request headers retain
+the archive name; the consumer never derives a schema from a display name.
+
+| Requirement | Implementation | Regression evidence |
+| --- | --- | --- |
+| REQ-014 archive envelope preservation | `events.ts`, `realtimeEventBus.ts` | `events.test.ts`, `realtimeEventBus.test.ts`: archive name/schema preservation and legacy fallback. |
+| REQ-018 tenantless capability and hosted isolation | `systemCompatibility.ts`, `websocket.ts`, `events.ts` | `systemCompatibilityAuth.test.ts`: hosted false/missing and contradictory deployment rejection; `websocket-archive-context.test.ts`: mode-specific admission, default/named legacy archives; `events.test.ts`: hosted tenant mismatch and absent tenant rejection. |
+| REQ-018 verified external context | `websocket.ts`, `RealtimeEventInspector.tsx` | External OIDC/PAT attributed delivery/replay rejection, absent tenant receipt, persistent status for late subscribers, desktop/mobile explanation. |
+| REQ-018 scoped replay | Fetch SSE filtering and accepted-event cursor | Unit stream reconnection and mocked `realtime-auth-status.spec.ts` desktop/mobile: bearer, archive header, `Last-Event-ID`, discarded cross-context events. |
+| Producer fixture authority | Independent fixture pin and importer | `producer-event-fixtures.test.mjs`, producer verifier: immutable revision, own AsyncAPI bytes, receipt/manifest/corpus checksums, 48 unchanged legacy-compatible examples. |
+
+These receipts establish mocked consumer behavior. They do not extend live
+authorization, hosted isolation, or sidecar provenance claims.
+
+Round-2 admission policy: only `anonymous_local` and single-tenant `oauth` with
+explicit `tenant_context_available: false` may admit tenantless envelopes.
+`hosted_oauth` requires `tenant_context_available: true`; false/missing values
+or a hosted deployment advertising tenantless auth are incompatible. Hosted
+streams without an expected tenant never dispatch application events or advance
+replay, even when the HTTP response is 200.
+
+External OIDC/PAT realtime is blocked with `tenant-context-unavailable` before
+opening SSE, including sessions with a decoded tenant hint. Inspection of
+Fortemi `fbc531c865492e9c1cc1cb639a52b5248d536a3d` (`fix-1206` and remote
+`main`, verified with read-only `ls-remote`) finds no verified tenant in `handlers/user_principal.rs`'s
+`MeResponse` or constructor. `system_compatibility.rs` exposes the boolean
+`tenant_context_available`, not a tenant ID; `handlers/archives.rs` returns only
+`name` and `schema_name`. Local `main` at
+`9b5c048db3b8a54a7b221fec2cb24bb7adf0b9df` has no `/api/v1/me` route and its
+compatibility/archive responses likewise omit tenant identity. These are pinned
+source observations, not runtime admission receipts.
+
+The required producer extension is an authenticated `GET /api/v1/me` response
+with a non-null UUID `tenant_id` from the verified request principal, equal to
+the tenant used by SSE `ValidatedBearerIdentity` for OIDC and PAT credentials,
+in a versioned, pinned response contract with shared fixtures. A future consumer
+must resolve and bind that context before SSE and fence it by endpoint/token
+changes. Neither the first event's attribution, an unverified token claim,
+manual tenant selection nor an admin user inventory establishes this binding.
+Current rejection leaves local-only workflows and existing hosted checks intact;
+no sign-in behavior is added. Attributed external live/replay fixtures assert
+zero delivery, no cursor, no stream/retry, and a persistent explanatory status.

@@ -192,10 +192,18 @@ function validateCompatibilityBoundary(
     throw new SystemCompatibilityContractError('malformed_contract', 'Fortemi auth compatibility metadata is missing.');
   }
   const auth = raw.auth;
+  if (raw.deployment?.mode === 'hosted_multi_tenant'
+    && (auth.mode !== 'hosted_oauth' || auth.tenant_context_available !== true)) {
+    throw new SystemCompatibilityContractError(
+      'unsupported_auth_contract',
+      'Hosted Fortemi compatibility requires hosted authentication and tenant context.',
+    );
+  }
   switch (auth.mode) {
     case 'hosted_oauth':
       if (
         auth.required === true
+        && auth.tenant_context_available === true
         && typeof auth.claim_contract_version === 'string'
         && compatibilityReceipt.consumer.acceptedAuthClaimContractVersions.includes(auth.claim_contract_version)
         && typeof auth.claim_contract_profile === 'string'

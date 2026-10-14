@@ -844,3 +844,57 @@ documented exclusions. It must preserve all 261 live dimensions as gaps, verify
 the selected-memory context typed client, and reject promotion of the four bulk
 lifecycle-purge orchestration routes. These checks supersede prior current-count
 expectations while preserving dated historical receipts.
+
+## Archive event attribution (HotM #322, 2026-10-14)
+
+Fortemi/fortemi#1204 at `b3ed9ee42e756093eccac7d03fcc99b3eeb6d2cd` adds optional `archive_name`
+and `archive_schema` to EventEnvelope, retaining payload revision 1 and legacy
+`memory`. HotM preserves these fields and matches a supplied `archive_schema`
+strictly against the server-resolved canonical schema. Hosted sessions also
+require canonical matching for legacy `memory`. Explicitly admitted tenantless
+single-tenant legacy envelopes without `archive_schema` may instead match either
+the server-resolved request name or canonical schema. Request headers retain
+the archive name; the consumer never derives a schema from a display name.
+
+Validate default `public`, a named archive (`research` / `archive_research`),
+legacy name/schema envelopes, strict supplied-schema matching, rejected
+hosted/false/no-tenant metadata, foreign/missing hosted tenants, and replay
+cursors. External OIDC/PAT attributed fixtures assert terminal rejection for
+both delivery and replay until a producer verified-tenant contract exists.
+`events.test.ts` covers native decoding and fetch admission/replay;
+`websocket-archive-context.test.ts` covers compatibility-to-stream integration;
+`realtimeEventBus.test.ts` covers normalized archive fields. The mocked
+`realtime-auth-status.spec.ts` repeats archive/replay coverage on desktop and
+390px mobile. For round 2 run UI typecheck, full Vitest, `test:realtime`, and
+the mocked Playwright realtime spec on both viewports.
+Verify the refreshed 48-event producer fixture receipt and importer tests;
+the new archive cases augment the producer's existing legacy example envelopes.
+
+Round-2 admission policy: only `anonymous_local` and single-tenant `oauth` with
+explicit `tenant_context_available: false` may admit tenantless envelopes.
+`hosted_oauth` requires `tenant_context_available: true`; false/missing values
+or a hosted deployment advertising tenantless auth are incompatible. Hosted
+streams without an expected tenant never dispatch application events or advance
+replay, even when the HTTP response is 200.
+
+External OIDC/PAT realtime is blocked with `tenant-context-unavailable` before
+opening SSE, including sessions with a decoded tenant hint. Inspection of
+Fortemi `fbc531c865492e9c1cc1cb639a52b5248d536a3d` (`fix-1206` and remote
+`main`, verified with read-only `ls-remote`) finds no verified tenant in `handlers/user_principal.rs`'s
+`MeResponse` or constructor. `system_compatibility.rs` exposes the boolean
+`tenant_context_available`, not a tenant ID; `handlers/archives.rs` returns only
+`name` and `schema_name`. Local `main` at
+`9b5c048db3b8a54a7b221fec2cb24bb7adf0b9df` has no `/api/v1/me` route and its
+compatibility/archive responses likewise omit tenant identity. These are pinned
+source observations, not runtime admission receipts.
+
+The required producer extension is an authenticated `GET /api/v1/me` response
+with a non-null UUID `tenant_id` from the verified request principal, equal to
+the tenant used by SSE `ValidatedBearerIdentity` for OIDC and PAT credentials,
+in a versioned, pinned response contract with shared fixtures. A future consumer
+must resolve and bind that context before SSE and fence it by endpoint/token
+changes. Neither the first event's attribution, an unverified token claim,
+manual tenant selection nor an admin user inventory establishes this binding.
+Current rejection leaves local-only workflows and existing hosted checks intact;
+no sign-in behavior is added. Attributed external live/replay fixtures assert
+zero delivery, no cursor, no stream/retry, and a persistent explanatory status.

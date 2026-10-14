@@ -2,10 +2,15 @@
   "schemaVersion": 1,
   "authority": {
     "repository": "Fortemi/fortemi",
-    "commit": "306bae55a41eff7e4f8b8349304765322865e6cc",
+    "commit": "b3ed9ee42e756093eccac7d03fcc99b3eeb6d2cd",
     "receipt": {
       "path": "contracts/asyncapi/producer-event-fixture-receipt.json",
-      "sha256": "214d9168fcd1b18e7dc9da037765b8ce21dba9ffa194f7fa96c05daef9041291"
+      "sha256": "5ad15b2531c2f67093b29fda0b5263a0651383e8be42544233bf407c9185b9a8"
+    },
+    "artifact": {
+      "path": "contracts/asyncapi/asyncapi.yaml",
+      "sha256": "676e44f76a80c898a75f431e5f3a6a9a5c58e6cc5290a00c45823030df38b04c",
+      "sizeBytes": 47074
     }
   }
 }

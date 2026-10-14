@@ -33,6 +33,8 @@ export interface ServerEvent {
   // Envelope metadata (SSE EventEnvelope format)
   actor?: EventActor | string;
   memory?: string;
+  archive_name?: string | null;
+  archive_schema?: string | null;
   tenant_id?: string;
   entity_type?: string;
   entity_id?: string;
@@ -57,17 +59,19 @@ export interface EventsClientOptions {
   /** Optional explicit server-side filter. Omit to consume all producer events. */
   typePrefixes?: string[];
   authorization?: string | null;
-  /** Archive request name; also the legacy personal-mode event filter. */
+  /** Resolved archive request name; also the admitted single-tenant legacy fallback. */
   memory?: string | null;
-  /** Canonical hosted event scope, resolved from server archive metadata. */
+  /** Canonical archive scope, resolved from server archive metadata. */
   memorySchema?: string | null;
   tenantId?: string | null;
+  /** Only enable for admitted anonymous_local/oauth single-tenant legacy sessions. */
+  allowTenantless?: boolean;
   preferFetch?: boolean;
 }
 
 export function eventMatchesRealtimeContext(
   event: ServerEvent,
-  context: Pick<EventsClientOptions, 'memory' | 'memorySchema' | 'tenantId'>,
+  context: Pick<EventsClientOptions, 'memory' | 'memorySchema' | 'tenantId' | 'allowTenantless'>,
 ): boolean {
   const systemEvent = [
     'resync_required',
@@ -76,13 +80,19 @@ export function eventMatchesRealtimeContext(
     'EventsLagged',
   ].includes(event.type);
   const memory = context.memorySchema ?? context.memory;
+  const eventMemory = event.archive_schema ?? event.memory;
+  const matchesArchive = eventMemory === memory || (
+    event.archive_schema == null && context.allowTenantless === true
+    && !context.tenantId && !event.tenant_id && Boolean(context.memory)
+    && event.memory === context.memory
+  );
   // Transport controls may omit attribution, but never override a conflicting
   // scope. QueueStatus contains application data and is not a transport control.
   if (systemEvent) {
     return (!context.tenantId || !event.tenant_id || event.tenant_id === context.tenantId)
-      && (!memory || !event.memory || event.memory === memory);
+      && (!memory || !eventMemory || matchesArchive);
   }
-  if (memory && event.memory !== memory) return false;
+  if (memory && !matchesArchive) return false;
   if (context.tenantId && event.tenant_id !== context.tenantId) return false;
   return true;
 }
@@ -148,6 +158,8 @@ export function unwrapServerEventEnvelope(data: Record<string, unknown>): Server
       event_id: (data.event_id ?? payloadObj.event_id) as string | undefined,
       occurred_at: (data.occurred_at ?? legacyMetadataObj.occurred_at) as string | undefined,
       memory: (data.memory ?? legacyMetadataObj.memory) as string | undefined,
+      archive_name: data.archive_name as string | null | undefined,
+      archive_schema: data.archive_schema as string | null | undefined,
       tenant_id: (data.tenant_id ?? legacyMetadataObj.tenant_id) as string | undefined,
       actor: (data.actor ?? legacyMetadataObj.actor) as EventActor | string | undefined,
       entity_type: (data.entity_type ?? legacyMetadataObj.entity_type) as string | undefined,
@@ -188,6 +200,10 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   };
 
   const typePrefixes = options.typePrefixes;
+  const requiresTenantContext = Boolean(
+    (options.authorization || options.allowTenantless === false)
+    && !options.tenantId && options.allowTenantless !== true,
+  );
 
   function getEventsUrl(): string {
     const normalizedBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
@@ -207,7 +223,9 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   }
 
   function matchesContext(event: ServerEvent): boolean {
-    if (options.authorization && !options.tenantId) return false;
+    if (requiresTenantContext) return false;
+    // A tenantless session has no verified identity to match attributed events.
+    if (options.allowTenantless === true && !options.tenantId && event.tenant_id) return false;
     return eventMatchesRealtimeContext(event, options);
   }
 
@@ -261,9 +279,9 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
         throw new Error(`SSE endpoint returned ${response.status}`);
       }
 
-      // Let the server return its real 401/403 for an unbound bearer. A
-      // successful stream still requires a tenant filter before dispatch.
-      if (options.authorization && !options.tenantId) {
+      // Let the server return its real 401/403 for an unbound session. A
+      // successful stream requires a tenant filter or explicit tenantless admission.
+      if (requiresTenantContext) {
         await response.body?.cancel().catch(() => undefined);
         notifyStatus('auth-required');
         return;
@@ -562,12 +580,12 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   function connect(): void {
     // Prefer the direct host-adapter path when an embedding shell provides
     // one — avoids the synthetic-ReadableStream pitfall on Linux WebKit2GTK.
-    if (options.authorization && !options.tenantId) {
+    if (requiresTenantContext) {
       // Obtain the authoritative rejection status without consuming events.
       connectFetch();
     } else if (getHostAdapter()) {
       connectHostProxy();
-    } else if (isTauri() || options.preferFetch) {
+    } else if (isTauri() || options.preferFetch || options.authorization || options.tenantId) {
       connectFetch();
     } else {
       connectNative();

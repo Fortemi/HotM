@@ -7,12 +7,18 @@ const manifestPath = 'contracts/asyncapi/fixtures/manifest.json';
 const corpusRoot = 'contracts/asyncapi/fixtures/events';
 const algorithm = 'sha256(raw fixture file bytes concatenated in lexicographic path order)';
 
-export function buildProducerEventFixtures({ pin, liveReceipt, catalog, rules, readProducerFile }) {
+export function buildProducerEventFixtures({ pin, catalog, rules, readProducerFile }) {
   assert.equal(pin.schemaVersion, 1, 'unsupported producer fixture pin');
   assert.equal(pin.authority.repository, 'Fortemi/fortemi', 'producer repository differs');
   const commit = pin.authority.commit;
   assert.match(commit, /^[a-f0-9]{40}$/, 'producer commit must be immutable');
-  assert.equal(commit, liveReceipt.authority.commit, 'producer and live authority pins differ');
+  // Producer examples can advance independently of the packaged/live baseline.
+  // Bind their AsyncAPI bytes to the same immutable revision as the corpus.
+  const artifact = pin.authority.artifact;
+  assert.equal(artifact.path, 'contracts/asyncapi/asyncapi.yaml', 'producer AsyncAPI path differs');
+  const artifactBytes = readProducerFile(commit, artifact.path);
+  assert.equal(sha256(artifactBytes), artifact.sha256, 'producer AsyncAPI checksum differs');
+  assert.equal(artifactBytes.length, artifact.sizeBytes, 'producer AsyncAPI byte length differs');
   assert.equal(pin.authority.receipt.path, receiptPath, 'producer receipt path differs');
   const receiptBytes = readProducerFile(commit, receiptPath);
   assert.equal(sha256(receiptBytes), pin.authority.receipt.sha256, 'producer receipt checksum differs');
@@ -22,8 +28,8 @@ export function buildProducerEventFixtures({ pin, liveReceipt, catalog, rules, r
   assert.equal(receipt.producer_commit, 'external-delivery-pin');
   assert.equal(receipt.manifest_path, manifestPath, 'manifest path differs');
   assert.equal(receipt.corpus_root, corpusRoot, 'corpus root differs');
-  assert.equal(receipt.asyncapi_path, liveReceipt.authority.artifact.path);
-  assert.equal(receipt.asyncapi_sha256, liveReceipt.authority.artifact.sha256, 'AsyncAPI identity differs');
+  assert.equal(receipt.asyncapi_path, artifact.path);
+  assert.equal(receipt.asyncapi_sha256, artifact.sha256, 'AsyncAPI identity differs');
   assert.equal(receipt.consumer_pin.fortemi_commit, 'external-delivery-pin');
   assert.equal(receipt.consumer_pin.manifest_sha256, receipt.manifest_sha256);
   assert.equal(receipt.consumer_pin.corpus_sha256, receipt.corpus_sha256);

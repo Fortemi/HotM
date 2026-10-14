@@ -65,6 +65,8 @@ export interface RealtimeEvent {
   has_ai_content?: boolean;
   has_links?: boolean;
   memory?: string;
+  archive_name?: string;
+  archive_schema?: string;
   tenant_id?: string;
   correlation_id?: string;
   causation_id?: string;
@@ -101,12 +103,6 @@ export interface RealtimeEvent {
   default_backend?: string;
   embedding_backend?: string | null;
   changed_fields?: string[];
-  /**
-   * Optional archive name on InferenceConfigChanged when the change was
-   * scoped to a per-archive override. Filed as a Fortemi follow-up — not
-   * currently populated by the server. Treated as a no-op when absent.
-   */
-  archive_name?: string;
   available?: boolean;
 }
 
@@ -430,6 +426,8 @@ export function normalizeTransportEvent(input: unknown): RealtimeEvent {
     has_ai_content: getBooleanField(normalizedInput, 'has_ai_content'),
     has_links: getBooleanField(normalizedInput, 'has_links'),
     memory: getStringField(normalizedInput, 'memory'),
+    archive_name: getStringField(normalizedInput, 'archive_name'),
+    archive_schema: getStringField(normalizedInput, 'archive_schema'),
     tenant_id: getStringField(normalizedInput, 'tenant_id'),
     correlation_id: getStringField(normalizedInput, 'correlation_id'),
     causation_id: getStringField(normalizedInput, 'causation_id'),
@@ -473,7 +471,6 @@ export function normalizeTransportEvent(input: unknown): RealtimeEvent {
       return typeof raw === 'string' ? raw : undefined;
     })(),
     changed_fields: getStringArrayField(normalizedInput, 'changed_fields'),
-    archive_name: getStringField(normalizedInput, 'archive_name'),
     available: getBooleanField(normalizedInput, 'available'),
   };
 }

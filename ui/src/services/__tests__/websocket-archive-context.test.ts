@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import producerFixtures from '@/api/contracts/fortemi-producer-event-fixtures.json';
+import authFixture from '@/api/contracts/system-compatibility-auth.json';
 type MemoryContext = { name: string; schema_name: string };
 
 const mocks = vi.hoisted(() => ({ preflight: vi.fn(), context: vi.fn() }));
@@ -26,10 +27,12 @@ const received = vi.fn();
 const eventId = (label: string) => '018f7d2d-0000-7000-8000-' +
   (['bad-name', 'bad-tenant', 'accepted', 'old-progress', 'new-note', 'default-note'].indexOf(label) + 1).toString(16).padStart(12, '0');
 
-function emit(stream: Stream, label: string, schema: string, tenantId = tenant, type = 'note.updated') {
+function emit(stream: Stream, label: string, schema: string, tenantId: string | null = tenant, type = 'note.updated', metadata?: { archive_name: string; archive_schema: string }) {
   const id = eventId(label);
-  const value = structuredClone(producerFixtures.cases.find(c => c.eventType === type)!.envelope);
-  Object.assign(value, { event_id: id, memory: schema, tenant_id: tenantId });
+  const value: Record<string, unknown> = structuredClone(producerFixtures.cases.find(c => c.eventType === type)!.envelope);
+  Object.assign(value, { event_id: id, memory: schema, ...metadata });
+  if (tenantId) value.tenant_id = tenantId;
+  else delete value.tenant_id;
   stream.controller.enqueue(new TextEncoder().encode(`id: ${id}\nevent: ${type}\ndata: ${JSON.stringify(value)}\n\n`));
 }
 
@@ -41,7 +44,7 @@ beforeEach(async () => {
   localStorage.clear();
   streams = [];
   unsubscribe = undefined;
-  mocks.preflight.mockResolvedValue({ auth: { required: true, mode: 'hosted' } });
+  mocks.preflight.mockResolvedValue({ auth: { required: true, mode: 'hosted_oauth', tenant_context_available: true } });
   mocks.context.mockImplementation(async () => {
     const { getActiveMemory } = await import('@/api/memory-context');
     const name = getActiveMemory();
@@ -75,6 +78,98 @@ afterEach(async () => {
 });
 
 describe('application realtime archive context', () => {
+  it.each([
+    { name: 'public', schema: 'public', legacy: false },
+    { name: 'research', schema: 'archive_research', legacy: false },
+    { name: 'public', schema: 'public', legacy: true },
+    { name: 'research', schema: 'archive_research', legacy: true },
+  ])('admits tenantless bearer events for $name (legacy=$legacy) and replays them', async ({ name, schema, legacy }) => {
+    setTenant(null);
+    if (name !== 'public') select(name);
+    mocks.preflight.mockResolvedValue({ auth: { required: true, mode: 'oauth', tenant_context_available: false } });
+    mocks.context.mockResolvedValue(archive(name, schema));
+    unsubscribe = service.subscribe(received);
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    expect(mocks.context).toHaveBeenCalledOnce();
+    expect(streams[0].headers.get('X-Fortemi-Memory')).toBe(name);
+    const metadata = legacy ? undefined : { archive_name: name, archive_schema: schema };
+    emit(streams[0], 'accepted', name, null, 'note.updated', metadata);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledOnce());
+    expect(service.getConnectionState()).toBe('connected');
+    expect(received.mock.calls[0][0]).toMatchObject({ type: 'NoteUpdated', memory: name });
+    if (!legacy) expect(received.mock.calls[0][0]).toMatchObject(metadata!);
+    streams[0].controller.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(streams[1].headers.get('Last-Event-ID')).toBe(eventId('accepted'));
+    emit(streams[1], 'new-note', name, null, 'note.updated', metadata);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(2));
+    expect(service.getReplayCursor()).toBe(eventId('new-note'));
+  });
+
+  it.each([true, false, undefined])('rejects unbound hosted bearer events regardless of tenantless metadata (%s)', async tenantContext => {
+    setTenant(null);
+    mocks.preflight.mockResolvedValue({ auth: { required: true, mode: 'hosted_oauth', tenant_context_available: tenantContext } });
+    unsubscribe = service.subscribe(received);
+    await vi.waitFor(() => expect(service.getConnectionState()).toBe('auth-required'));
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
+    expect(service.getReplayCursor()).toBeNull();
+  });
+
+  it('admits anonymous legacy research name and schema on live delivery and replay', async () => {
+    setToken(null);
+    setTenant(null);
+    select('research');
+    mocks.preflight.mockResolvedValue({ auth: authFixture.modes.anonymous_local });
+    mocks.context.mockResolvedValue(archive('research', 'archive_research'));
+    unsubscribe = service.subscribe(received);
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    emit(streams[0], 'accepted', 'research', null);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledOnce());
+    emit(streams[0], 'bad-name', 'other', null);
+    emit(streams[0], 'bad-tenant', 'research', null, 'note.updated', {
+      archive_name: 'research', archive_schema: 'archive_other',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.getReplayCursor()).toBe(eventId('accepted'));
+    streams[0].controller.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(streams[1].headers.get('Last-Event-ID')).toBe(eventId('accepted'));
+    expect(streams[1].headers.get('X-Fortemi-Memory')).toBe('research');
+    emit(streams[1], 'new-note', 'archive_research', null);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(2));
+    expect(service.getReplayCursor()).toBe(eventId('new-note'));
+  });
+
+  it.each([
+    { credential: 'OIDC', token: `header.${btoa(JSON.stringify({ iss: 'https://idp.example.com', sub: 'user' }))}.signature` },
+    { credential: 'PAT', token: 'fortemi_pat_opaque' },
+    { credential: 'OIDC tenant hint', token: `header.${btoa(JSON.stringify({ 'fortemi:tenant_id': tenant }))}.signature` },
+  ])('rejects external $credential live/replay until a verified tenant contract exists', async ({ token }) => {
+    setToken(token);
+    mocks.preflight.mockResolvedValue({ auth: authFixture.modes.external_oidc });
+    // If admission opens a stream, both live and replayed attributed events
+    // would be available. Neither may be read or advance this session's cursor.
+    fetchMock.mockResolvedValue(new Response(producerFixtures.cases
+      .filter(c => ['note.created', 'note.updated'].includes(c.eventType))
+      .map(c => `id: ${c.envelope.event_id}\nevent: ${c.eventType}\ndata: ${JSON.stringify({
+        ...c.envelope, tenant_id: tenant, archive_schema: 'public',
+      })}\n\n`).join('')));
+    unsubscribe = service.subscribe(received);
+    await vi.waitFor(() => expect(service.getConnectionState()).toBe('tenant-context-unavailable'));
+    const lateSubscriber = service.subscribe(vi.fn());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(service.getConnectionState()).toBe('tenant-context-unavailable');
+    expect(service.getConnectionStatus()).toBe(false);
+    expect(service.getTransportMode()).toBe('none');
+    expect(service.getReplayCursor()).toBeNull();
+    expect(mocks.preflight).toHaveBeenCalledOnce();
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
+    lateSubscriber();
+  });
+
   it.each(['token', 'tenant', 'other-tab-token', 'other-tab-memory', 'endpoint'])('replaces streams after %s changes', async change => {
     select('research');
     unsubscribe = service.subscribe(received);
