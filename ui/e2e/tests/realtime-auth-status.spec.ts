@@ -93,7 +93,7 @@ test.describe('Realtime auth and reachability status', () => {
   test('shows auth-required when Fortemi is reachable but notes and SSE return 401', async ({ page }) => {
     await installHealthyRoutes(page, {
       required: true,
-      mode: 'hosted',
+      mode: 'hosted_oauth',
       oauth_issuer_configured: true,
       tenant_context_available: true,
     });
@@ -118,7 +118,7 @@ test.describe('Realtime auth and reachability status', () => {
   test('shows auth-required when Fortemi is reachable but notes and SSE return 403', async ({ page }) => {
     await installHealthyRoutes(page, {
       required: true,
-      mode: 'hosted',
+      mode: 'hosted_oauth',
       oauth_issuer_configured: true,
       tenant_context_available: true,
     });
@@ -233,7 +233,7 @@ test('reports observable SSE 410 as incompatible while health remains reachable'
     if (response.url().includes('/events') && response.status() === 410) eventResponses++;
   });
   await installHealthyRoutes(page, {
-    required: true, mode: 'hosted', oauth_issuer_configured: true, tenant_context_available: true,
+    required: true, mode: 'hosted_oauth', oauth_issuer_configured: true, tenant_context_available: true,
   });
   await page.route('**/api/v1/notes?*', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ notes: [], total: 0 }),

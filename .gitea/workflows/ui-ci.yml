@@ -24,6 +24,10 @@ on:
       - 'scripts/ci/verify-mutsu-workflows.sh'
       - 'scripts/ci/verify-container-release-policy.mjs'
       - 'scripts/ci/test-verify-container-release-policy.mjs'
+      - 'scripts/ci/npm-audit-gate.mjs'
+      - 'scripts/ci/test-npm-audit-gate.mjs'
+      - '.aiwg/security/audit-exceptions.json'
+      - '.aiwg/security/audit-exceptions.md'
       - 'scripts/verify-hux-traceability.sh'
       - '.gitea/workflows/ui-ci.yml'
       - '.gitea/workflows/publish-hotm-ui-image.yml'
@@ -39,6 +43,10 @@ on:
       - 'scripts/ci/verify-mutsu-workflows.sh'
       - 'scripts/ci/verify-container-release-policy.mjs'
       - 'scripts/ci/test-verify-container-release-policy.mjs'
+      - 'scripts/ci/npm-audit-gate.mjs'
+      - 'scripts/ci/test-npm-audit-gate.mjs'
+      - '.aiwg/security/audit-exceptions.json'
+      - '.aiwg/security/audit-exceptions.md'
       - 'scripts/verify-hux-traceability.sh'
       - '.gitea/workflows/ui-ci.yml'
       - '.gitea/workflows/publish-hotm-ui-image.yml'
@@ -128,7 +136,9 @@ jobs:
 
       - name: Security audit
         working-directory: ui
-        run: npm audit --audit-level high
+        run: |
+          node --test ../scripts/ci/test-npm-audit-gate.mjs
+          node ../scripts/ci/npm-audit-gate.mjs --audit-level high
 
       - name: Generate SBOM
         working-directory: ui

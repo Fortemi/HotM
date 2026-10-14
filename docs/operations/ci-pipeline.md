@@ -30,10 +30,18 @@ The `quality-gate` job runs on every push to `main`/`develop` and every PR to `m
 2. **Unit tests with coverage** — `npm run test:coverage -- --run` via Vitest
 3. **Realtime convergence suite** — `npm run test:realtime` (separate Vitest config targeting realtime/WebSocket paths)
 4. **HUX traceability anchors** — `npm run test:hux-traceability` verifies HUX-REQ-001 through HUX-REQ-013 remain anchored in HotM tests/scripts
-4. **Security audit** — `npm audit --audit-level high` (non-blocking: exits `|| true`, reported in logs only)
-5. **SBOM generation** — CycloneDX SBOM written to `ui/sbom.json`
+5. **Security audit** — `node ../scripts/ci/npm-audit-gate.mjs --audit-level high`
+   runs npm audit and fails on high/critical advisories except exact, unexpired
+   entries in [the audit exception policy](../../.aiwg/security/audit-exceptions.md).
+   It validates all finding nodes and advisory package identities, reconciles
+   npm's exit status with raw counts at the requested threshold, and requires
+   exact exception matches for locked name, version, resolved URL, and integrity.
+   Gate regression tests run before the audit.
+6. **SBOM generation** — CycloneDX SBOM written to `ui/sbom.json`
 
-A parallel `agent-proxy-quality-gate` job runs the same typecheck + test + audit cycle against `agent-proxy/`.
+A parallel `agent-proxy-quality-gate` job runs typecheck and tests against
+`agent-proxy/`, followed by unfiltered `npm audit --omit=dev --audit-level high`
+and `npm audit --audit-level moderate` gates.
 
 Both jobs must pass before the tag-only agent-proxy release publisher runs.
 Branch validation never publishes a container image.

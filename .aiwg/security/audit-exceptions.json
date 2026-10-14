@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "exceptions": [
+    {
+      "advisory": "GHSA-vfj7-8cjw-p6xm",
+      "package": "braces",
+      "scope": "ui",
+      "version": "3.0.3",
+      "resolved": "https://registry.npmjs.org/braces/-/braces-3.0.3.tgz",
+      "integrity": "sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA==",
+      "nodes": ["node_modules/braces"],
+      "severity": "high",
+      "expires": "2026-11-14",
+      "justification": "No patched registry release exists. Tailwind CSS 3 uses braces only for repository-owned build/watch globs; deployed UI assets do not execute this Node tooling. Keep Tailwind 3 and review for a registry fix before expiry."
+    }
+  ]
+}
