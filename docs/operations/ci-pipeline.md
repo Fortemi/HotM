@@ -32,7 +32,7 @@ The `quality-gate` job runs on every push to `main`/`develop` and every PR to `m
 4. **HUX traceability anchors** — `npm run test:hux-traceability` verifies HUX-REQ-001 through HUX-REQ-013 remain anchored in HotM tests/scripts
 5. **Security audit** — `node ../scripts/ci/npm-audit-gate.mjs --audit-level high`
    runs npm audit and fails on high/critical advisories except exact, unexpired
-   entries in [the audit exception policy](../../.aiwg/security/audit-exceptions.md).
+   entries in `.aiwg/security/audit-exceptions.md`.
    It validates all finding nodes and advisory package identities, reconciles
    npm's exit status with raw counts at the requested threshold, and requires
    exact exception matches for locked name, version, resolved URL, and integrity.
