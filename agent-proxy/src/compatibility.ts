@@ -1,5 +1,7 @@
 import compatibilityReceipt from './contracts/fortemi-system-compatibility-receipt.json';
 
+export const SUPPORTED_EXTERNAL_OIDC_VERIFIER_CONTRACT_VERSIONS: readonly string[] = ['3.0.0', '4.0.0'];
+
 export type CompatibilityBlockCode =
   | 'compatibility_unavailable'
   | 'malformed_contract'
@@ -18,6 +20,11 @@ export interface CompatibleFortemiMetadata {
     claimContractVersion?: string;
     claimContractProfile?: string;
     authorityRelease?: string;
+    verifierClaimContractVersion?: string;
+    verifierClaimContractProfile?: string;
+    issuer?: string;
+    audiences?: string[];
+    localOauthDisabled?: boolean;
   };
 }
 
@@ -66,6 +73,15 @@ function compareSemVers(left: ParsedVersion, right: ParsedVersion): number {
   return 0;
 }
 
+function isHttpsIssuer(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value)) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function assertCompatibleFortemi(raw: unknown): CompatibleFortemiMetadata {
   if (!raw || typeof raw !== 'object') {
     throw new CompatibilityAdmissionError('malformed_contract', 'Fortemi compatibility metadata is malformed.');
@@ -110,37 +126,63 @@ export function assertCompatibleFortemi(raw: unknown): CompatibleFortemiMetadata
   }
 
   const auth = value.auth as Record<string, unknown> | undefined;
-  if (!auth) {
+  if (!auth || typeof auth !== 'object') {
     throw new CompatibilityAdmissionError('malformed_contract', 'Fortemi auth compatibility metadata is missing.');
   }
-  if (auth.required === true) {
-    if (
-      typeof auth.claim_contract_version !== 'string'
-      || !compatibilityReceipt.consumer.acceptedAuthClaimContractVersions.includes(auth.claim_contract_version)
-      || typeof auth.claim_contract_profile !== 'string'
-      || !compatibilityReceipt.consumer.acceptedAuthClaimContractProfiles.includes(auth.claim_contract_profile)
-      || typeof auth.authority_release !== 'string'
-      || !compatibilityReceipt.consumer.acceptedAuthAuthorityReleases.includes(auth.authority_release)
-    ) {
-      throw new CompatibilityAdmissionError('unsupported_auth_contract', 'Unsupported Fortemi auth claim authority.');
-    }
-    return {
-      auth: {
-        required: true,
-        mode: typeof auth.mode === 'string' ? auth.mode : 'oauth',
-        claimContractVersion: auth.claim_contract_version,
-        claimContractProfile: auth.claim_contract_profile,
-        authorityRelease: auth.authority_release,
-      },
-    };
-  } else if (
-    auth.required !== false
-    || typeof auth.mode !== 'string'
-    || !compatibilityReceipt.consumer.localAuthModes.includes(auth.mode)
-  ) {
-    throw new CompatibilityAdmissionError('unsupported_auth_contract', `Unsupported Fortemi local auth mode ${String(auth.mode)}.`);
+  switch (auth.mode) {
+    case 'hosted_oauth':
+      if (
+        auth.required === true
+        && typeof auth.claim_contract_version === 'string'
+        && compatibilityReceipt.consumer.acceptedAuthClaimContractVersions.includes(auth.claim_contract_version)
+        && typeof auth.claim_contract_profile === 'string'
+        && compatibilityReceipt.consumer.acceptedAuthClaimContractProfiles.includes(auth.claim_contract_profile)
+        && typeof auth.authority_release === 'string'
+        && compatibilityReceipt.consumer.acceptedAuthAuthorityReleases.includes(auth.authority_release)
+      ) {
+        return { auth: {
+          required: true,
+          mode: auth.mode,
+          claimContractVersion: auth.claim_contract_version,
+          claimContractProfile: auth.claim_contract_profile,
+          authorityRelease: auth.authority_release,
+        } };
+      }
+      break;
+    case 'external_oidc':
+      if (
+        auth.required === true
+        && auth.oauth_issuer_configured === true
+        && auth.tenant_context_available === false
+        && typeof auth.verifier_claim_contract_version === 'string'
+        && SUPPORTED_EXTERNAL_OIDC_VERIFIER_CONTRACT_VERSIONS.includes(auth.verifier_claim_contract_version)
+        && auth.verifier_claim_contract_profile === 'rust-node-jwt-v1'
+        && isHttpsIssuer(auth.issuer)
+        && Array.isArray(auth.audiences) && auth.audiences.length > 0
+        && auth.audiences.every(audience => typeof audience === 'string' && audience.trim().length > 0)
+        && typeof auth.local_oauth_disabled === 'boolean'
+      ) {
+        return { auth: {
+          required: true,
+          mode: auth.mode,
+          verifierClaimContractVersion: auth.verifier_claim_contract_version,
+          verifierClaimContractProfile: auth.verifier_claim_contract_profile,
+          issuer: auth.issuer,
+          audiences: auth.audiences,
+          localOauthDisabled: auth.local_oauth_disabled,
+        } };
+      }
+      break;
+    case 'oauth':
+      if (auth.required === true && auth.oauth_issuer_configured === true && auth.tenant_context_available === false) {
+        return { auth: { required: true, mode: auth.mode } };
+      }
+      break;
+    case 'anonymous_local':
+      if (auth.required === false) return { auth: { required: false, mode: auth.mode } };
+      break;
   }
-  return { auth: { required: false, mode: auth.mode } };
+  throw new CompatibilityAdmissionError('unsupported_auth_contract', `Unsupported Fortemi auth mode ${String(auth.mode)} or contract.`);
 }
 
 let admittedUrl: string | null = null;

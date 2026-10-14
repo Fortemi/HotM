@@ -381,7 +381,7 @@ advertisement, unsupported profile tuples, and evidence checksum drift.
 #### Compatibility Runtime Admission (HotM #244/#286)
 
 The UI and agent-proxy pin Fortemi commit
-`48bc0a0bd68fd9e4eeb742c5af8a54207cbcc425`, the producer
+`306bae55a41eff7e4f8b8349304765322865e6cc`, the producer
 `platform-matrix.json` profile, and the response implementation source in
 `fortemi-system-compatibility-receipt.json`. The verifier checks both consumer
 receipts byte-for-byte and validates the pinned producer Git objects. This is
@@ -396,11 +396,26 @@ decision before dispatch. Typed malformed, unknown, too-old, too-new,
 minimum-client, unavailable, and auth-contract failures block with zero remote
 mutation while reads and local UI remain available.
 
-Authenticated mode also requires the exact contract `1.1.0`, profile
-`rust-node-jwt-v1`, and signed release `v2026.8.1`. Fortemi's pinned response
-source emits the superseded `1.0.0`/`v2026.7.0` tuple, so authenticated remote
-mutations fail closed until producer metadata advances. This does not establish
-`fortemi-auth` runtime parity; REQ-017 and #231 remain independent.
+Auth admission branches on `auth.mode`. Hosted OAuth requires the existing
+exact contract `1.1.0`, profile `rust-node-jwt-v1`, and authority release
+`v2026.9.0`. External OIDC requires verifier contract `3.0.0` or `4.0.0`,
+profile `rust-node-jwt-v1`, a valid HTTPS issuer, a nonempty array of nonblank
+string audiences, and boolean `local_oauth_disabled`; it requires no hosted
+authority tuple. External OIDC and local OAuth require `required=true`,
+`oauth_issuer_configured=true`, and `tenant_context_available=false`.
+Anonymous local admission retains `required=false`. Unknown modes and unknown
+verifier contracts fail closed with `unsupported_auth_contract`.
+
+HotM #321 consumes Fortemi/fortemi#1203's additive auth discovery separately at
+`06ed87f8a0d2a23c68eebae547f3aa58463611d3`. Both compatibility receipts pin
+`system_compatibility.rs`, `authentication.md`, and the byte-identical producer
+`contracts/openapi/fixtures/system-compatibility-auth.json`. The producer fixture
+advertises verifier `3.0.0`; `4.0.0` is an explicit consumer allow-list entry.
+UI normalization retains the discovery fields; agent-proxy returns them in its
+existing camelCase metadata convention. The existing UI admission cache and
+error types now live in small modules re-exported by `systemCompatibility.ts`.
+This changes compatibility discovery only; sign-in and token handling are
+unchanged. REQ-017 runtime verifier parity and hosted isolation remain separate.
 
 ## 5. Data and State Impact
 

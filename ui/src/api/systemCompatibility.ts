@@ -1,9 +1,12 @@
 import type { ApiClient } from './client';
 import { getServerRoot } from './client';
-import { captureDataContext, ContextChangedError, getDataContextRevision } from './data-context';
 import { getTauriFetch } from '@/lib/tauri';
 import packageMetadata from '../../package.json';
 import compatibilityReceipt from './contracts/fortemi-system-compatibility-receipt.json';
+import { SystemCompatibilityContractError } from './systemCompatibilityError';
+
+export { SystemCompatibilityContractError, type SystemCompatibilityBlockCode } from './systemCompatibilityError';
+export { createCompatibilityAdmissionGate, type CompatibilityAdmissionSnapshot, type CompatibilityAdmissionState } from './compatibilityAdmissionGate';
 
 export type SystemCapabilityState =
   | 'available'
@@ -40,6 +43,11 @@ export interface SystemCompatibilityResponse {
     claim_contract_version?: string;
     claim_contract_profile?: string;
     authority_release?: string;
+    verifier_claim_contract_version?: string;
+    verifier_claim_contract_profile?: string;
+    issuer?: string;
+    audiences?: string[];
+    local_oauth_disabled?: boolean;
   };
   capabilities: Record<string, SystemCapability>;
   links: {
@@ -52,28 +60,7 @@ export interface SystemCompatibilityResponse {
 
 export const SUPPORTED_SYSTEM_COMPATIBILITY_SCHEMA_VERSION = compatibilityReceipt.consumer.compatibilitySchemaVersion;
 export const SUPPORTED_SYSTEM_COMPATIBILITY_REVISIONS = compatibilityReceipt.consumer.acceptedContractRevisions;
-
-export type SystemCompatibilityBlockCode =
-  | 'compatibility_unavailable'
-  | 'malformed_contract'
-  | 'unsupported_schema'
-  | 'unsupported_revision'
-  | 'invalid_minimum_client'
-  | 'minimum_client_not_met'
-  | 'invalid_api_version'
-  | 'server_api_too_old'
-  | 'server_api_too_new'
-  | 'unsupported_auth_contract';
-
-export class SystemCompatibilityContractError extends Error {
-  constructor(
-    public readonly code: SystemCompatibilityBlockCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'SystemCompatibilityContractError';
-  }
-}
+export const SUPPORTED_EXTERNAL_OIDC_VERIFIER_CONTRACT_VERSIONS: readonly string[] = ['3.0.0', '4.0.0'];
 
 interface ParsedVersion {
   core: [number, number, number];
@@ -116,6 +103,15 @@ function compareSemVers(left: ParsedVersion, right: ParsedVersion): number {
     return leftPart < rightPart ? -1 : 1;
   }
   return 0;
+}
+
+function isHttpsIssuer(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value)) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function validateCompatibilityBoundary(
@@ -195,26 +191,44 @@ function validateCompatibilityBoundary(
   if (!raw.auth || typeof raw.auth !== 'object') {
     throw new SystemCompatibilityContractError('malformed_contract', 'Fortemi auth compatibility metadata is missing.');
   }
-  if (raw.auth.required) {
-    if (
-      typeof raw.auth.claim_contract_version !== 'string'
-      || !compatibilityReceipt.consumer.acceptedAuthClaimContractVersions.includes(raw.auth.claim_contract_version)
-      || typeof raw.auth.claim_contract_profile !== 'string'
-      || !compatibilityReceipt.consumer.acceptedAuthClaimContractProfiles.includes(raw.auth.claim_contract_profile)
-      || typeof raw.auth.authority_release !== 'string'
-      || !compatibilityReceipt.consumer.acceptedAuthAuthorityReleases.includes(raw.auth.authority_release)
-    ) {
-      throw new SystemCompatibilityContractError(
-        'unsupported_auth_contract',
-        'Fortemi auth claim authority is unsupported.',
-      );
-    }
-  } else if (!compatibilityReceipt.consumer.localAuthModes.includes(raw.auth.mode)) {
-    throw new SystemCompatibilityContractError(
-      'unsupported_auth_contract',
-      `Fortemi local auth mode ${String(raw.auth.mode)} is unsupported.`,
-    );
+  const auth = raw.auth;
+  switch (auth.mode) {
+    case 'hosted_oauth':
+      if (
+        auth.required === true
+        && typeof auth.claim_contract_version === 'string'
+        && compatibilityReceipt.consumer.acceptedAuthClaimContractVersions.includes(auth.claim_contract_version)
+        && typeof auth.claim_contract_profile === 'string'
+        && compatibilityReceipt.consumer.acceptedAuthClaimContractProfiles.includes(auth.claim_contract_profile)
+        && typeof auth.authority_release === 'string'
+        && compatibilityReceipt.consumer.acceptedAuthAuthorityReleases.includes(auth.authority_release)
+      ) return;
+      break;
+    case 'external_oidc':
+      if (
+        auth.required === true
+        && auth.oauth_issuer_configured === true
+        && auth.tenant_context_available === false
+        && typeof auth.verifier_claim_contract_version === 'string'
+        && SUPPORTED_EXTERNAL_OIDC_VERIFIER_CONTRACT_VERSIONS.includes(auth.verifier_claim_contract_version)
+        && auth.verifier_claim_contract_profile === 'rust-node-jwt-v1'
+        && isHttpsIssuer(auth.issuer)
+        && Array.isArray(auth.audiences) && auth.audiences.length > 0
+        && auth.audiences.every(audience => typeof audience === 'string' && audience.trim().length > 0)
+        && typeof auth.local_oauth_disabled === 'boolean'
+      ) return;
+      break;
+    case 'oauth':
+      if (auth.required === true && auth.oauth_issuer_configured === true && auth.tenant_context_available === false) return;
+      break;
+    case 'anonymous_local':
+      if (auth.required === false) return;
+      break;
   }
+  throw new SystemCompatibilityContractError(
+    'unsupported_auth_contract',
+    `Fortemi auth mode ${String(auth.mode)} or its contract is unsupported.`,
+  );
 }
 
 function normalizeCapability(raw: unknown): SystemCapability {
@@ -283,85 +297,5 @@ export function createSystemCompatibilityApi(client: ApiClient) {
     async getAsyncApi(path = '/api/v1/operator/asyncapi.yaml'): Promise<string> {
       return fetchContract(path, 'AsyncAPI');
     },
-  };
-}
-
-export type CompatibilityAdmissionState = 'unresolved' | 'checking' | 'compatible' | 'blocked';
-
-export interface CompatibilityAdmissionSnapshot {
-  state: CompatibilityAdmissionState;
-  response: SystemCompatibilityResponse | null;
-  error: SystemCompatibilityContractError | null;
-}
-
-export function createCompatibilityAdmissionGate(
-  compatibilityApi: ReturnType<typeof createSystemCompatibilityApi>,
-) {
-  let snapshot: CompatibilityAdmissionSnapshot = {
-    state: 'unresolved',
-    response: null,
-    error: null,
-  };
-  let pending: Promise<SystemCompatibilityResponse> | null = null;
-  let contextRevision = getDataContextRevision();
-  let generation = 0;
-
-  const reset = (): void => {
-    generation += 1;
-    contextRevision = getDataContextRevision();
-    pending = null;
-    snapshot = { state: 'unresolved', response: null, error: null };
-  };
-  const syncContext = (): void => {
-    if (contextRevision !== getDataContextRevision()) reset();
-  };
-
-  const preflight = async (): Promise<SystemCompatibilityResponse> => {
-    syncContext();
-    if (snapshot.state === 'compatible' && snapshot.response) return snapshot.response;
-    if (snapshot.state === 'blocked' && snapshot.error) throw snapshot.error;
-    if (pending) return pending;
-
-    snapshot = { state: 'checking', response: null, error: null };
-    const context = captureDataContext();
-    const started = generation;
-    const assertCurrent = (): void => {
-      if (started !== generation) throw new ContextChangedError();
-      context.assertCurrent();
-    };
-    pending = compatibilityApi.get()
-      .then((response) => {
-        assertCurrent();
-        snapshot = { state: 'compatible', response, error: null };
-        return response;
-      })
-      .catch((cause: unknown) => {
-        assertCurrent();
-        const error = cause instanceof SystemCompatibilityContractError
-          ? cause
-          : new SystemCompatibilityContractError(
-            'compatibility_unavailable',
-            `Fortemi compatibility could not be established: ${cause instanceof Error ? cause.message : String(cause)}`,
-          );
-        snapshot = { state: 'blocked', response: null, error };
-        throw error;
-      })
-      .finally(() => {
-        context.close();
-        if (started === generation) pending = null;
-      });
-    return pending;
-  };
-
-  return {
-    preflight,
-    async requireRemoteMutation(): Promise<void> {
-      await preflight();
-    },
-    getSnapshot(): CompatibilityAdmissionSnapshot {
-      syncContext();
-      return snapshot;
-    },
-    reset,
   };
 }

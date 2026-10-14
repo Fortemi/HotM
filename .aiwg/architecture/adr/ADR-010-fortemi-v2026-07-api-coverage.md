@@ -429,13 +429,33 @@ agent-proxy use the same policy. Focused tests cover correct numeric prerelease
 ordering, all typed block states, cached decisions, zero-dispatch denial, and
 local/read-only continuity.
 
-The duplicated consumer receipts pin Fortemi commit `48bc0a0b`,
+The duplicated consumer receipts pin Fortemi commit `306bae55a41eff7e4f8b8349304765322865e6cc`,
 `contracts/suite-conformance/platform-matrix.json`, and the response source;
 `.aiwg/testing/scripts/verify-fortemi-system-compatibility-contract.mjs`
-verifies both copies and producer checksums in CI. Authenticated mode requires
-claim-contract version `1`; the current producer omits it and therefore fails
-closed. This receipt is not OpenAPI, AsyncAPI, Knowledge Shard, or
-`fortemi-auth` parity evidence.
+verifies both copies and producer checksums in CI. Auth admission now follows
+the mode-specific decision below. This receipt is not OpenAPI, AsyncAPI,
+Knowledge Shard, or `fortemi-auth` parity evidence.
+
+#### Auth-mode admission amendment (HotM #321, 2026-10-14)
+
+Consume the additive Fortemi/fortemi#1203 auth fixture, response source and
+authentication documentation at `06ed87f8a0d2a23c68eebae547f3aa58463611d3`
+through the `producer.authDiscovery` receipt pin. Schema `1`, contract revision
+`2026-07-06`, minimum-client checks and the accepted API range remain unchanged.
+
+| Auth mode | Admission policy |
+| --- | --- |
+| `hosted_oauth` | `required=true` and the existing exact `1.1.0` / `rust-node-jwt-v1` / `v2026.9.0` hosted tuple. |
+| `external_oidc` | `required=true`, configured OAuth issuer, no tenant context, verifier allow-list `3.0.0` / `4.0.0`, profile `rust-node-jwt-v1`, valid HTTPS issuer, nonempty nonblank string audiences, boolean `local_oauth_disabled`; no hosted tuple required. |
+| `oauth` | `required=true`, `oauth_issuer_configured=true`, `tenant_context_available=false`; no hosted tuple required. |
+| `anonymous_local` | Existing `required=false` admission. |
+
+Unknown modes or verifier contracts fail closed, including metadata carrying an
+otherwise accepted hosted tuple. Preserve the exact issuer, audience list and
+local OAuth switch through UI normalization and proxy metadata/cache returns.
+The producer fixture proves `3.0.0` discovery; `4.0.0` is a deliberate consumer
+allow-list entry. This amendment changes neither sign-in nor token handling and
+does not establish runtime admission, verifier parity or hosted tenant isolation.
 
 ### OpenAPI Consumer Receipt (HotM #270)
 

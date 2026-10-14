@@ -177,7 +177,7 @@ This requirements baseline covers HotM alignment with Fortemi. The 2026-08-15 au
 | FORTEMI-2026-07-REQ-013 | HotM must pin and validate the Fortemi-owned canonical OpenAPI contract; route presence must not be treated as request/response schema compatibility. | P0 | Breaking-diff control plus typed consumer tests cover bodies, parameters, nullability, statuses, errors, and security requirements. |
 | FORTEMI-2026-07-REQ-014 | HotM realtime consumers must conform to the Fortemi-owned AsyncAPI event envelope and payload catalog across SSE and WebSocket transports. | P0 | Golden event fixtures verify top-level `event_type`, identifiers, timestamps, resource references, and metadata; unknown events remain unknown and are not coerced to another event type. |
 | FORTEMI-2026-07-REQ-015 | HotM backup/shard workflows must negotiate canonical Knowledge Shard schema version, `min_reader_version`, and profile, and must not claim lossless portability before cross-repository round trips pass. | P0 | Server-export -> HotM -> server-import golden suites preserve declared identities, relationships, null/tombstone semantics, timestamps, counts/checksums, and attachment bytes or produce a blocking loss report. |
-| FORTEMI-2026-07-REQ-016 | HotM must enforce compatibility contract revision, server API revision, minimum-client constraints, and supported auth claim-contract versions before enabling server mutations. | P0 | Pinned producer profile/source verification plus UI and agent-proxy fixtures cover compatible, unknown, malformed, unavailable, client-too-old, server-too-old/new, and unsupported-auth responses with denial before dispatch. |
+| FORTEMI-2026-07-REQ-016 | HotM must enforce compatibility contract revision, server API revision, minimum-client constraints, and mode-specific auth contracts before enabling server mutations. | P0 | Pinned producer profile/source and four auth-mode fixtures plus UI and proxy tests cover hosted tuple, external verifier/discovery fields, single-tenant OAuth, anonymous local, unknown/malformed/unavailable, client/server version constraints, and denial before dispatch. |
 | FORTEMI-2026-07-REQ-017 | HotM's Node auth verifier must pin the `fortemi-auth` claim-contract version and pass the same versioned fixtures as the Rust implementation before parity is claimed. | P0 | Cross-language fixture receipt covers issuer/audience/algorithm validation, tenant derivation, scopes, time claims, error taxonomy, and redaction. |
 | FORTEMI-2026-07-REQ-018 | HotM realtime SSE and WebSocket transports must preserve authenticated bearer, memory, and tenant context and reject cross-context events. | P0 | Authenticated two-memory/two-tenant tests prove isolation, reconnect continuity, and credential/context redaction on both transports. |
 | FORTEMI-2026-07-REQ-019 | HotM agent privileges must be enforced at the server-side tool execution boundary; UI mode and tool metadata are not authorization. | P0 | Forged mode, replayed confirmation, altered arguments, unknown tool, destructive/admin, and concurrent-session tests fail closed. |
@@ -255,18 +255,31 @@ advertisement to its runtime and cross-repository receipts and preserves
 
 `FORTEMI-2026-07-REQ-016` has runtime evidence for schema `1`, revision
 `2026-07-06`, Fortemi API range `>=2026.7.0 <2027.0.0`, SemVer 2 ordering, the
-producer minimum-client field, and auth claim-contract version `1`. The UI
+producer minimum-client field, and mode-specific auth admission. The UI
 starts a non-blocking cached preflight and denies shared-client, multipart,
 streaming, root-OAuth, legacy-wrapper, and agent-proxy mutations before network
 dispatch on any unknown or incompatible state. Reads and local rendering remain
 available.
 
-The consumer receipt pins Fortemi commit `48bc0a0b`, its compatibility profile,
-and response source; the CI verifier checks both consumer copies and producer
-checksums. This proves bounded admission behavior only. OpenAPI, AsyncAPI,
-Knowledge Shard, and cross-language auth parity remain separate gates. Because
-the current producer does not advertise a claim-contract version,
-authenticated remote mutations intentionally fail closed.
+The consumer receipt pins Fortemi commit
+`306bae55a41eff7e4f8b8349304765322865e6cc`, its compatibility profile and
+response source. Additive auth discovery pins Fortemi/fortemi#1203 at
+`06ed87f8a0d2a23c68eebae547f3aa58463611d3`; the verifier checks both consumer
+receipts, producer checksums and both exact auth fixture copies.
+
+HotM #321 requires both consumers to branch on `auth.mode`: hosted OAuth retains
+the exact `1.1.0` / `rust-node-jwt-v1` / `v2026.9.0` tuple; external OIDC accepts
+only verifier `3.0.0` or `4.0.0` with profile `rust-node-jwt-v1`, a valid HTTPS
+issuer, a nonempty array of nonblank strings as audiences, and boolean
+`local_oauth_disabled`. External OIDC and single-tenant `oauth` require
+`required=true`, configured OAuth issuer, and no tenant context; neither requires
+the hosted tuple. Anonymous local retains `required=false`. Unknown modes and
+verifier contracts fail closed. Preserve the external discovery fields through
+normalization and proxy metadata, including `local_oauth_disabled=false`.
+
+These requirements cover compatibility discovery only. They introduce no login
+UI or token handling and do not promote OpenAPI, AsyncAPI, Knowledge Shard,
+cross-language verifier parity, live admission or hosted tenant-isolation claims.
 
 ## Current Coverage Summary
 

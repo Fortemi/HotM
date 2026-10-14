@@ -10,6 +10,21 @@
     "responseSource": {
       "path": "crates/matric-api/src/main.rs",
       "sha256": "19d39d28a32746a63caa0b7fc7bd0e659808e96e614b578d44d0f22c59a9ac5c"
+    },
+    "authDiscovery": {
+      "commit": "06ed87f8a0d2a23c68eebae547f3aa58463611d3",
+      "responseSource": {
+        "path": "crates/matric-api/src/system_compatibility.rs",
+        "sha256": "b0b82a6cc7307d2172043e38a9f876db5096c26c608c07389a4b6822b26a7ef4"
+      },
+      "documentation": {
+        "path": "docs/content/authentication.md",
+        "sha256": "59904b5623fa1cbe14ac51e68609406c5b0eb1ebaaa05f06dcbc0d7dfaba7879"
+      },
+      "fixture": {
+        "path": "contracts/openapi/fixtures/system-compatibility-auth.json",
+        "sha256": "b57bb54f9d1c0839d3d59078004733bb5e507506e559f8dcd6a39955d9311923"
+      }
     }
   },
   "consumer": {
@@ -34,5 +49,5 @@
       "anonymous_local"
     ]
   },
-  "evidenceScope": "Pinned producer profile and response source plus the consumer exact hosted auth authority tuple v2026.9.0. The pinned source advertises the accepted tuple. Server CI and release publication are separate delivery gates. This is not a live hosted response or end-to-end tenant-isolation receipt."
+  "evidenceScope": "Pinned producer profile and response source plus the consumer exact hosted auth authority tuple v2026.9.0. The pinned source advertises the accepted tuple. Server CI and release publication are separate delivery gates. This is not a live hosted response or end-to-end tenant-isolation receipt. Additive auth-mode discovery consumes the exact Fortemi-owned fixture, response source and documentation at authDiscovery.commit; verifier 4.0.0 is an explicit consumer allow-list entry, not a producer fixture or runtime conformance claim."
 }

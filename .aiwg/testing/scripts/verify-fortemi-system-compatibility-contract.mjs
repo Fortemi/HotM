@@ -84,6 +84,27 @@ for (const fragment of requiredSourceFragments) {
   }
 }
 
+const authDiscovery = receipt.producer.authDiscovery;
+for (const artifact of ['responseSource', 'documentation', 'fixture']) {
+  const pin = authDiscovery[artifact];
+  if (sha256(producerFile(authDiscovery.commit, pin.path)) !== pin.sha256) {
+    throw new Error(`pinned Fortemi auth discovery ${artifact} checksum mismatch`);
+  }
+}
+const authFixtureSource = producerFile(authDiscovery.commit, authDiscovery.fixture.path);
+for (const path of ['ui/src/api/contracts', 'agent-proxy/src/contracts']) {
+  if (await readFile(resolve(hotmRoot, path, 'system-compatibility-auth.json'), 'utf8') !== authFixtureSource) {
+    throw new Error(`${path} auth fixture differs from the pinned producer`);
+  }
+}
+const authFixture = JSON.parse(authFixtureSource);
+if (
+  authFixture.schema_version !== receipt.consumer.compatibilitySchemaVersion
+  || !receipt.consumer.acceptedContractRevisions.includes(authFixture.contract_revision)
+) {
+  throw new Error('auth discovery fixture changed the accepted compatibility boundary');
+}
+
 console.log(
-  `Fortemi compatibility profile verified at ${receipt.producer.commit}: schema ${profile.schema_version}, revision ${profile.authority.server_compatibility_revision}`,
+  `Fortemi compatibility profile verified at ${receipt.producer.commit}: schema ${profile.schema_version}, revision ${profile.authority.server_compatibility_revision}; auth discovery verified at ${authDiscovery.commit}`,
 );

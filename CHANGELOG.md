@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Admit Fortemi external OIDC and single-tenant OAuth compatibility metadata in
+  both UI and agent-proxy (#321; Fortemi/fortemi#1203). External OIDC requires
+  verifier contract `3.0.0` or `4.0.0`, profile `rust-node-jwt-v1`, an HTTPS
+  issuer, nonempty string audiences, and a boolean local OAuth switch; the proxy
+  retains these discovery fields. Unknown modes and verifier contracts fail closed.
+- Preserve hosted authority tuple checks, anonymous local admission, and
+  compatibility revision `2026-07-06`. This adds no sign-in UI or token handling.
+
+### Verification
+
+- Pin the four Fortemi-owned auth fixtures and their source revision; cover each
+  mode, malformed discovery metadata, hosted tuple rejection, and proxy caching.
+
 ## [2026.9.6] - 2026-09-19
 
 ### Fixed

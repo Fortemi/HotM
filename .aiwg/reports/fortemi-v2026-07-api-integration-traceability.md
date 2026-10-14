@@ -261,7 +261,7 @@ All `Covered` entries below refer to route/surface disposition only unless a sep
 | FORTEMI-2026-07-REQ-013 | Exact Fortemi OpenAPI artifact and semantic fingerprint are pinned; all 254 operations require the schema-bearing shared RFC 9457 error boundary. | Preserve the receipt and add operation-complete typed/workflow evidence in #290. |
 | FORTEMI-2026-07-REQ-014 | SSE/WS clients preserve the canonical envelope and unknown events remain unknown. | Prove authenticated context in #285 and every payload schema in #288. |
 | FORTEMI-2026-07-REQ-015 | Fortemi `48bc0a0b` pins revision-19 `core-v1` and revision-21 advertised exact `2.0.0/full-v1` with runtime/interop receipt binding. | Keep `suiteWide=false`, `completeBackup=false`, and `record-v1` unsupported. |
-| FORTEMI-2026-07-REQ-016 | Fortemi `48bc0a0b` profile/source receipts, schema/revision, SemVer API range, minimum client, auth claim-contract policy, startup preflight, and UI/proxy mutation gates are executable and CI-verified. | #286 delivered; keep authenticated writes fail-closed until producer metadata advertises supported claim-contract `1`. |
+| FORTEMI-2026-07-REQ-016 | Fortemi `306bae55a41eff7e4f8b8349304765322865e6cc` profile/source plus `06ed87f8a0d2a23c68eebae547f3aa58463611d3` auth-discovery pins; mode-specific UI/proxy admission, schema/revision, API range, minimum client and cached mutation gates. | #321 adds four-mode producer fixtures and negative contract/discovery tests; unknown modes/contracts remain blocked. Runtime verifier parity and live qualification stay independent. |
 | FORTEMI-2026-07-REQ-017 | Node fixtures exist, but mandatory runtime middleware, a released authority identity, and shared Rust/Node receipts are incomplete. | #231. |
 | FORTEMI-2026-07-REQ-018 | REST carries bearer and memory context; SSE/WS do not preserve the same context or prove cross-context isolation. | #285. |
 | FORTEMI-2026-07-REQ-019 | UI privilege mode and tool metadata exist; agent-proxy does not enforce them before tool execution. | #123; coordinate mandatory runtime auth with #231. |
@@ -298,7 +298,7 @@ All `Covered` entries below refer to route/surface disposition only unless a sep
 | `.aiwg/reports/fortemi-v2026-07-artifact-index.md` | Navigation index for the full Fortemi v2026.7.1 planning package. | Proposed |
 | `.aiwg/reports/fortemi-v2026-07-coverage-evidence-audit.md` | Evidence-strength audit separating strong code/test proof from weak or planning-only route-family coverage. | Proposed |
 | `.aiwg/reports/fortemi-hotm-integration-audit-2026-08-15.md` | Current producer-pin, executable-gate, and umbrella-interface audit with Gitea owners. | Open findings |
-| `ui/src/api/contracts/fortemi-system-compatibility-receipt.json` and `agent-proxy/src/contracts/fortemi-system-compatibility-receipt.json` | Identical consumer policy pin for Fortemi compatibility profile and response source at `48bc0a0b`. | Implemented / CI verified |
+| `ui/src/api/contracts/fortemi-system-compatibility-receipt.json` and `agent-proxy/src/contracts/fortemi-system-compatibility-receipt.json` | Identical consumer policy pins for compatibility profile/source at `306bae55a41eff7e4f8b8349304765322865e6cc` and additive auth-discovery source/docs/fixture at `06ed87f8a0d2a23c68eebae547f3aa58463611d3`. | Implemented; #321 local producer verification |
 | `.aiwg/testing/scripts/verify-fortemi-system-compatibility-contract.mjs` | Verifies producer Git-object checksums, profile revision/schema, source markers, and consumer receipt identity. | Implemented / required SDLC gate |
 
 ## Completion Gate
@@ -479,3 +479,25 @@ sidecar replacement, Knowledge Shard, or suite-wide compatibility evidence.
 The packaged sidecar and historical schema-derived receipts are unchanged.
 [HotM #288](https://git.integrolabs.net/Fortemi/HotM/issues/288) remains open
 until exact-source CI and delivery are verified. Suite NO-GO remains.
+
+## External OIDC compatibility discovery (HotM #321, 2026-10-14)
+
+Fortemi/fortemi#1203 publishes four exact auth-mode fixtures at
+`06ed87f8a0d2a23c68eebae547f3aa58463611d3`, consumed independently of the
+existing compatibility profile/source pin. Both fixture copies have SHA-256
+`b57bb54f9d1c0839d3d59078004733bb5e507506e559f8dcd6a39955d9311923`.
+
+| Requirement | Implementation | Tests / receipt |
+| --- | --- | --- |
+| REQ-016 mode-specific admission | `ui/src/api/systemCompatibility.ts`, `agent-proxy/src/compatibility.ts` | `systemCompatibilityAuth.test.ts`, `compatibility-auth.test.ts`: every producer mode; verifier `3.0.0` and explicit `4.0.0`; hosted tuple and unknown mode/version rejection. |
+| REQ-016 discovery validation / preservation | UI response auth fields; proxy camelCase metadata | HTTPS issuer, nonempty nonblank string audiences, boolean local OAuth switch; malformed/missing field rejection; both switch values and cached proxy metadata preservation. |
+| REQ-016 unchanged revision and local continuity | Existing version/revision checks; UI admission cache re-exported from `compatibilityAdmissionGate.ts` | Future revision rejection for every mode plus existing version, cached-decision, context-fencing and zero-dispatch regressions. |
+| Producer authority binding | Both compatibility receipts and exact auth fixture copies | `verify-fortemi-system-compatibility-contract.mjs`: producer Git-object hashes, schema/revision boundary and fixture byte identity. |
+
+This is compatibility discovery coverage. The producer fixture advertises
+`3.0.0`; `4.0.0` is a consumer allow-list entry. Login UI, token handling,
+runtime verifier parity, live admission and hosted isolation remain independent.
+
+Local validation: UI 2,231 passed / 0 failed across 145 files; agent-proxy 275
+passed / 0 failed across 15 files. Both package typechecks pass with zero
+diagnostics, and the producer compatibility/auth-fixture verifier passes.

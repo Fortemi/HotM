@@ -367,8 +367,9 @@ Delivered for HotM #244/#286:
   normalization.
 - Fortemi API versions are limited to `>=2026.7.0 <2027.0.0` with SemVer 2
   numeric prerelease ordering and build metadata handling.
-- Authenticated compatibility responses must advertise supported claim-contract
-  version `1`; missing and unknown versions fail closed.
+- Auth admission branches on mode: hosted tuple validation, external OIDC
+  verifier/discovery validation, explicit single-tenant OAuth policy, and existing
+  anonymous local admission. Unknown modes and verifier contracts fail closed.
 - UI startup preflights asynchronously, and every shared-client, direct
   multipart/stream/root-OAuth, legacy-wrapper, and agent-proxy mutation awaits
   the cached decision before dispatch.
@@ -378,7 +379,34 @@ Delivered for HotM #244/#286:
   zero-dispatch denial while reads/local startup remain available.
 - `.aiwg/testing/scripts/verify-fortemi-system-compatibility-contract.mjs`
   validates identical UI/proxy receipts and pinned Fortemi profile/source Git
-  objects at `48bc0a0b`; CI runs the verifier as an independent SDLC gate.
+  objects at `306bae55a41eff7e4f8b8349304765322865e6cc`; CI runs the verifier
+  as an independent SDLC gate. Additive auth discovery is pinned separately at
+  `06ed87f8a0d2a23c68eebae547f3aa58463611d3`, with byte-identical fixture copies.
+
+HotM #321 auth-mode checks (2026-10-14):
+
+- Both consumers must accept every mode in the pinned producer
+  `system-compatibility-auth.json`, retaining UI fields and returning the proxy's
+  camelCase verifier version/profile, issuer, audiences and local OAuth switch.
+- Accept both explicit verifier versions `3.0.0` and `4.0.0` without a hosted
+  tuple and preserve both boolean values of `local_oauth_disabled`.
+- Reject unknown modes even with an accepted hosted tuple; reject unknown or
+  missing verifier versions/profiles, HTTP/malformed/missing issuers, empty,
+  blank, mixed-type or non-array audiences, and non-boolean/missing switches.
+- Retain hosted tuple rejection, reject inconsistent required/issuer/tenant
+  flags for single-tenant modes, and reject a future contract revision for all
+  four modes. Verify external discovery fields survive proxy fetch/cache returns.
+- Run `npm run typecheck` in both packages, `npm test -- --run --maxWorkers=4`
+  in `ui/`, and `npm test` in `agent-proxy/`. Tests are in
+  `ui/src/api/__tests__/systemCompatibilityAuth.test.ts` and
+  `agent-proxy/src/__tests__/compatibility-auth.test.ts`, alongside the existing
+  compatibility and mutation-admission regressions.
+
+Local validation for #321: both `npm run typecheck` commands pass with zero
+diagnostics. The full UI Vitest run passes 2,231 tests in 145 files, with zero
+failed tests/files; the proxy test script passes 275 tests in 15 files, with zero
+failed tests/files. Existing dependencies were reused from matching lockfiles.
+The compatibility producer verifier passes against the pinned Fortemi Git objects.
 
 This gate is runtime compatibility evidence only and cannot satisfy OpenAPI,
 AsyncAPI, Knowledge Shard, or cross-language auth conformance.
