@@ -1,0 +1,533 @@
+{
+  "schemaVersion": 1,
+  "issue": "Fortemi/HotM#322",
+  "baseRevision": "6c2c8c98619fcb5a048934689c3f7bdd249c5aa5",
+  "producer": {
+    "repository": "Fortemi/fortemi",
+    "commit": "2b854266ebec21ff3fe04b56cf519f0f248cbe07",
+    "path": "contracts/openapi/openapi.yaml",
+    "sha256": "d69844e73917d23d8337dc166147ae7d80ef9492e5d442c755154642e1dcd462"
+  },
+  "evidenceScope": "Pinned authenticated /me contract and mocked consumer verification, including reserved nil-tenant community principals and anonymous /me 401. Anonymous-local tenantless realtime retains 6c2c8c9 admission without /me binding. No live authorization or hosted tenant-isolation qualification.",
+  "artifacts": [
+    {
+      "path": ".aiwg/architecture/adr/ADR-010-fortemi-v2026-07-api-coverage.md",
+      "size_bytes": 49598,
+      "sha256": "ed215ea98e427216afc56737bb616ee81ddad2ea5955e84176f95a3282e57db7"
+    },
+    {
+      "path": ".aiwg/architecture/sad-fortemi-integration-addendum-2026-07.md",
+      "size_bytes": 56646,
+      "sha256": "ee7242afca85b5b4a1ea68d614ecdfc670555fdb8a9a82c31e3f8e3b59e9abf6"
+    },
+    {
+      "path": ".aiwg/reports/fortemi-v2026-07-api-integration-traceability.md",
+      "size_bytes": 50580,
+      "sha256": "7e8ef65e3ed384fd8d72cf8bdecb6bbe9e151e16377ce25219f7243046c4ab03"
+    },
+    {
+      "path": ".aiwg/requirements/fortemi-api-integration-requirements-2026-07.md",
+      "size_bytes": 46425,
+      "sha256": "8ccdfa978f1a11fb8b107e82c3d2439a149257bec75adef5eb1e4b12cf9cf535"
+    },
+    {
+      "path": ".aiwg/testing/api-contract-test-plan-addendum-2026-07.md",
+      "size_bytes": 54512,
+      "sha256": "2d92c1ea6f9a962de9dc50cc9c87e75e710ad98ab766d63754e91596f805971e"
+    },
+    {
+      "path": "docs/testing/realtime-convergence.md",
+      "size_bytes": 11806,
+      "sha256": "9809f0924f65e32815a8ecc75404477fdd146f66dbb91973676d4b2603532542"
+    },
+    {
+      "path": "ui/e2e/tests/realtime-auth-status.spec.ts",
+      "size_bytes": 24151,
+      "sha256": "f417051f2b9efd2feaf2332d6c8c1e713eb024b8ff3192e6225c931d17973b3d"
+    },
+    {
+      "path": "ui/src/api/__tests__/events.test.ts",
+      "size_bytes": 38559,
+      "sha256": "c6119d5cf8ec44e0d8c0ee49654ce2ea6855717d206850eef11f4836ff2fb56c"
+    },
+    {
+      "path": "ui/src/api/contracts/fortemi-me-tenant-contract.json",
+      "size_bytes": 3300,
+      "sha256": "d69b7952406a96bc6f4d077fc45dcf3dadcc1f2ec784093caf21f963a7ea9f4b"
+    },
+    {
+      "path": "ui/src/api/events.ts",
+      "size_bytes": 24418,
+      "sha256": "2e5a8ffdfdb7ea6bb9bb06389822d2b661a9a9d9890b3760d3b4eda0a20a231d"
+    },
+    {
+      "path": "ui/src/components/debug/RealtimeEventInspector.tsx",
+      "size_bytes": 6528,
+      "sha256": "0424ecda670ed43d736f972079a64f147179b5558d8983065cfad6bf1b937a94"
+    },
+    {
+      "path": "ui/src/services/__tests__/websocket-archive-context.test.ts",
+      "size_bytes": 30628,
+      "sha256": "a4f561dcfb6e614360f7356efad700111f31c5b8e515137423c3f32772d05ae4"
+    },
+    {
+      "path": "ui/src/services/websocket.ts",
+      "size_bytes": 27911,
+      "sha256": "a72e4a317048a9f0b21c92c5873b3b09628f8c055c99a72565e308c175630f0b"
+    }
+  ],
+  "verification": [
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit_code": 0,
+      "seconds": 6.57,
+      "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-typecheck.log",
+      "log_sha256": "f97ff873ffb6293b6e59f6e27779f711f059f0e3191682a64437d06adeb16b63"
+    },
+    {
+      "name": "vitest",
+      "command": [
+        "npx",
+        "vitest",
+        "run"
+      ],
+      "exit_code": 0,
+      "seconds": 19.9,
+      "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-vitest.log",
+      "log_sha256": "0d78a6a506c6d3f14ad04aac77a7a7f34e8e42ab277bf13e5135e67a3188f714",
+      "test_files_passed": 145,
+      "tests_passed": 2297,
+      "default_parallel": true
+    },
+    {
+      "name": "playwright",
+      "command": [
+        "npx",
+        "playwright",
+        "test",
+        "realtime",
+        "--config",
+        "scripts/playwright-mocked-ci.config.cjs"
+      ],
+      "exit_code": 0,
+      "seconds": 130.71,
+      "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-playwright.log",
+      "log_sha256": "74f0d936052202a1bc0a4c60e9f0aa1e16336d504abcdec26c8d29ace3a36445",
+      "projects": [
+        {
+          "name": "mocked-desktop-1280",
+          "tests_passed": 18
+        },
+        {
+          "name": "mocked-mobile-390",
+          "tests_passed": 18
+        }
+      ]
+    },
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit_code": 0,
+      "seconds": 18.41,
+      "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-build.log",
+      "log_sha256": "2d83e9f0bc8f94453e598d333b1fa29d2c92597c4c392a3329b43b1dc89fb124"
+    },
+    {
+      "name": "audit",
+      "command": [
+        "node",
+        "../scripts/ci/npm-audit-gate.mjs",
+        "--audit-level",
+        "high"
+      ],
+      "exit_code": 0,
+      "seconds": 0.95,
+      "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-audit.log",
+      "log_sha256": "b24c40977fb7b89f29b1fe28bd25ead2d67dd9c81d1d8bac84f124661b80a1ad"
+    }
+  ],
+  "notes": [
+    "All requested UI checks ran from ui/ with TMPDIR=/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp.",
+    "Full Vitest used unmodified default parallelism: npx vitest run. Playwright used the existing mocked-CI desktop/mobile projects (18 cases each).",
+    "The high audit gate passed under the existing GHSA-vfj7-8cjw-p6xm braces exception expiring 2026-11-14; dependency and exception policy files remain unchanged.",
+    "Six newly added regression cases failed before the fixes and passed afterward. The first full run failed only two additional service tests because the shared WebSocket mock lacked OPEN; the local fixture supplies OPEN and the final default-parallel run passed.",
+    "Round-2 browser fixtures, inspector and pinned /me contract remain byte-identical. Five linked contract documents and realtime testing guidance were updated together.",
+    "No commit was created."
+  ],
+  "updated_at": "2026-10-15T03:41:27.847Z",
+  "audit": {
+    "round": 3,
+    "source": "/home/roctinam/.cache/claude-work/fortemi-srvfix/audit-hotm-322c.r2.md",
+    "resolved_items": [
+      "Unattributed resync_required/events.lagged deliver after hosted or /me binding. Actual EventsClient live/replay and shared-service recovery tests reject foreign scope and retain pending/failed binding gates.",
+      "Anonymous-local optional bearer with no tenant hint resolves and filters the default archive without /me; canonical/legacy foreign-archive live/replay events never advance cursors."
+    ],
+    "retained_round_2_fixes": [
+      "Every EventsClient connection attempt waits for completed binding; pending, failed and null bindings reject events without cursor advancement.",
+      "Verified streams compare canonical top-level tenant_id before legacy normalization; matching metadata cannot supply missing/null attribution.",
+      "Authenticated /me success and anonymous 401 fixtures follow Fortemi #1207; anonymous_local required=false retains tenantless admission without /me binding."
+    ]
+  },
+  "previousRound": {
+    "audit": {
+      "round": 2,
+      "source": "/home/roctinam/.cache/claude-work/fortemi-srvfix/audit-hotm-322b.md",
+      "resolved_items": [
+        "Every EventsClient connection attempt waits for completed binding; pending, failed and null bindings reject events without cursor advancement.",
+        "Verified streams compare canonical top-level tenant_id before legacy normalization; matching metadata cannot supply missing/null attribution.",
+        "Authenticated /me success and anonymous 401 fixtures follow Fortemi #1207; anonymous_local required=false retains tenantless admission without /me binding."
+      ]
+    },
+    "verification": [
+      {
+        "name": "typecheck",
+        "command": [
+          "npm",
+          "run",
+          "typecheck"
+        ],
+        "exit_code": 0,
+        "seconds": 8.41,
+        "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322b-typecheck-final.log",
+        "log_sha256": "f97ff873ffb6293b6e59f6e27779f711f059f0e3191682a64437d06adeb16b63"
+      },
+      {
+        "name": "vitest",
+        "command": [
+          "npx",
+          "vitest",
+          "run",
+          "--maxWorkers=1",
+          "--no-file-parallelism"
+        ],
+        "exit_code": 0,
+        "seconds": 181.53,
+        "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322b-vitest-final.log",
+        "log_sha256": "d5bbc6fa2105b7ef57e8ad16818a675ad2bc2d587cda8a0d9105aa02598e3603",
+        "test_files_passed": 145,
+        "tests_passed": 2287
+      },
+      {
+        "name": "playwright",
+        "command": [
+          "npx",
+          "playwright",
+          "test",
+          "realtime",
+          "--config",
+          "scripts/playwright-mocked-ci.config.cjs"
+        ],
+        "exit_code": 0,
+        "seconds": 163.87,
+        "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322b-playwright.log",
+        "log_sha256": "52c012922b34d5a9780e2d1c856665ffdbc5510e7e31102fd2beaf64af89f73c",
+        "projects": [
+          {
+            "name": "mocked-desktop-1280",
+            "tests_passed": 18
+          },
+          {
+            "name": "mocked-mobile-390",
+            "tests_passed": 18
+          }
+        ]
+      },
+      {
+        "name": "build",
+        "command": [
+          "npm",
+          "run",
+          "build"
+        ],
+        "exit_code": 0,
+        "seconds": 17.1,
+        "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322b-build-final.log",
+        "log_sha256": "f9de01054f2356d9331f745632d66adbe452665eef20de641ac7038b47508adb"
+      },
+      {
+        "name": "audit",
+        "command": [
+          "node",
+          "../scripts/ci/npm-audit-gate.mjs",
+          "--audit-level",
+          "high"
+        ],
+        "exit_code": 0,
+        "seconds": 0.79,
+        "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322b-audit.log",
+        "log_sha256": "b24c40977fb7b89f29b1fe28bd25ead2d67dd9c81d1d8bac84f124661b80a1ad"
+      }
+    ],
+    "notes": [
+      "All UI checks ran from ui/ with TMPDIR=/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp.",
+      "Full Vitest passed with one worker and file parallelism disabled; Playwright used the existing desktop/mobile mocked-CI projects with one worker.",
+      "The high audit gate passed with the existing GHSA-vfj7-8cjw-p6xm braces exception expiring 2026-11-14; no exception policy changes were made.",
+      "An initial browser run encountered a Vite source reload and unrelated local WebSocket traffic; the final stable-source run isolated the anonymous command channel and passed all 36 cases.",
+      "Earlier in-progress Vitest runs were superseded by the final 145-file, 2287-test passing run recorded above.",
+      "No commit was created."
+    ],
+    "updated_at": "2026-10-15T03:26:26.600Z"
+  },
+  "behaviorComparison": {
+    "baseline": "6c2c8c98619fcb5a048934689c3f7bdd249c5aa5",
+    "method": "Isolated mocked matrix runs git-show-extracted baseline service/EventsClient and current source snapshots with identical session inputs and SSE frames (12 cases). Source review and retained regression tests cover reconnect/rebinding and pending/failed lookup behavior.",
+    "verification": {
+      "name": "comparison",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--root",
+        "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison",
+        "--config",
+        "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/vitest.config.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 1.33,
+      "log": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison.log",
+      "log_sha256": "c99fe56aee756da9f7d84007f8f2cbb3238af55da8b1f6a0408d54ea88da290c"
+    },
+    "artifacts": [
+      {
+        "path": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/comparison.test.ts",
+        "size_bytes": 6432,
+        "sha256": "2c8832c61bde0be95c90ae6fce61cd5d49a60d96253208d2454be640045f550a"
+      },
+      {
+        "path": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/baseline-events.ts",
+        "size_bytes": 22654,
+        "sha256": "6515a8db637984bdde9b0f2ef0b1649a46026781766cf6264c73e3f144512c03"
+      },
+      {
+        "path": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/baseline-websocket.ts",
+        "size_bytes": 26318,
+        "sha256": "a635a495012bf38f3e1090ba1b6864c2f981273ea8e85156b2c8d52b3ac7ec4a"
+      },
+      {
+        "path": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/src/api/events.ts",
+        "size_bytes": 24418,
+        "sha256": "2e5a8ffdfdb7ea6bb9bb06389822d2b661a9a9d9890b3760d3b4eda0a20a231d"
+      },
+      {
+        "path": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/src/services/websocket.ts",
+        "size_bytes": 27911,
+        "sha256": "a72e4a317048a9f0b21c92c5873b3b09628f8c055c99a72565e308c175630f0b"
+      },
+      {
+        "path": "/home/roctinam/.cache/claude-work/fortemi-srvfix/tmp/hotm-322c-comparison/observations.json",
+        "size_bytes": 4668,
+        "sha256": "2aaba50cbd8da1182db04e8be22fe71aa6f6a066a812ec921722ceffbcb5e96f"
+      }
+    ],
+    "observations": [
+      {
+        "version": "baseline",
+        "scenario": "hosted",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 0,
+        "memoryHeader": "public",
+        "attributed": true,
+        "tenantless": false,
+        "metadataTenant": true,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "baseline",
+        "scenario": "anonymous_local without bearer",
+        "state": "connected",
+        "archiveLookups": 0,
+        "meLookups": 0,
+        "memoryHeader": null,
+        "attributed": true,
+        "tenantless": true,
+        "metadataTenant": true,
+        "foreignArchive": true,
+        "foreignCursorAdvanced": true,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "baseline",
+        "scenario": "anonymous_local optional bearer",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 0,
+        "memoryHeader": "default-notes",
+        "attributed": true,
+        "tenantless": true,
+        "metadataTenant": true,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "baseline",
+        "scenario": "external OIDC JWT",
+        "state": "tenant-context-unavailable",
+        "archiveLookups": 0,
+        "meLookups": 0,
+        "memoryHeader": null,
+        "attributed": false,
+        "tenantless": false,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": false,
+        "lagged": false,
+        "foreignControl": false
+      },
+      {
+        "version": "baseline",
+        "scenario": "external PAT",
+        "state": "tenant-context-unavailable",
+        "archiveLookups": 0,
+        "meLookups": 0,
+        "memoryHeader": null,
+        "attributed": false,
+        "tenantless": false,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": false,
+        "lagged": false,
+        "foreignControl": false
+      },
+      {
+        "version": "baseline",
+        "scenario": "community OAuth PAT",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 0,
+        "memoryHeader": "public",
+        "attributed": false,
+        "tenantless": true,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "current",
+        "scenario": "hosted",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 0,
+        "memoryHeader": "public",
+        "attributed": true,
+        "tenantless": false,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "current",
+        "scenario": "anonymous_local without bearer",
+        "state": "connected",
+        "archiveLookups": 0,
+        "meLookups": 0,
+        "memoryHeader": null,
+        "attributed": true,
+        "tenantless": true,
+        "metadataTenant": true,
+        "foreignArchive": true,
+        "foreignCursorAdvanced": true,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "current",
+        "scenario": "anonymous_local optional bearer",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 0,
+        "memoryHeader": "default-notes",
+        "attributed": true,
+        "tenantless": true,
+        "metadataTenant": true,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "current",
+        "scenario": "external OIDC JWT",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 1,
+        "memoryHeader": "public",
+        "attributed": true,
+        "tenantless": false,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "current",
+        "scenario": "external PAT",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 1,
+        "memoryHeader": "public",
+        "attributed": true,
+        "tenantless": false,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      },
+      {
+        "version": "current",
+        "scenario": "community OAuth PAT",
+        "state": "connected",
+        "archiveLookups": 1,
+        "meLookups": 1,
+        "memoryHeader": "public",
+        "attributed": true,
+        "tenantless": false,
+        "metadataTenant": false,
+        "foreignArchive": false,
+        "foreignCursorAdvanced": false,
+        "resync": true,
+        "lagged": true,
+        "foreignControl": false
+      }
+    ],
+    "remainingDifferences": [
+      "All tenant-bound application envelopes now require canonical top-level tenant_id; missing/null values cannot be supplied by matching legacy metadata (retained round-2 fix). Hosted admission, archive filtering and unattributed controls otherwise retain baseline behavior.",
+      "Anonymous-local tenantless sessions with and without an optional bearer retain baseline behavior without /me. Credential-free default selection remains unscoped; optional-bearer default selection resolves and filters the archive.",
+      "External OIDC JWT and PAT sessions were unconditionally tenant-context-unavailable; they now bind /me and the resolved archive before SSE, fail closed on lookup/UUID failure, and revalidate/fence identity and cursor state on reconnect.",
+      "Authenticated community OAuth/PAT sessions now bind /me (reserved nil tenant) instead of admitting tenantless application events. Pending/failed bindings reject all delivery and cursor advancement; a changed verified tenant clears replay state."
+    ],
+    "evidenceScope": "Mocked consumer behavior only; no live authorization or hosted tenant-isolation qualification."
+  }
+}

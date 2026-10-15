@@ -51,6 +51,7 @@ export type EventsClientStatus =
   | 'connected'
   | 'reconnecting'
   | 'auth-required'
+  | 'tenant-context-unavailable'
   | 'incompatible'
   | 'closed';
 
@@ -64,21 +65,26 @@ export interface EventsClientOptions {
   /** Canonical archive scope, resolved from server archive metadata. */
   memorySchema?: string | null;
   tenantId?: string | null;
+  /** Complete a verified tenant binding before every connection attempt; null fails closed. */
+  rebindTenant?: () => Promise<string | null>;
   /** Only enable for admitted anonymous_local/oauth single-tenant legacy sessions. */
   allowTenantless?: boolean;
   preferFetch?: boolean;
+}
+
+function isTransportControlEvent(event: ServerEvent): boolean {
+  return [
+    'resync_required',
+    'events.lagged',
+    'ResyncRequired',
+    'EventsLagged',
+  ].includes(event.type);
 }
 
 export function eventMatchesRealtimeContext(
   event: ServerEvent,
   context: Pick<EventsClientOptions, 'memory' | 'memorySchema' | 'tenantId' | 'allowTenantless'>,
 ): boolean {
-  const systemEvent = [
-    'resync_required',
-    'events.lagged',
-    'ResyncRequired',
-    'EventsLagged',
-  ].includes(event.type);
   const memory = context.memorySchema ?? context.memory;
   const eventMemory = event.archive_schema ?? event.memory;
   const matchesArchive = eventMemory === memory || (
@@ -88,7 +94,7 @@ export function eventMatchesRealtimeContext(
   );
   // Transport controls may omit attribution, but never override a conflicting
   // scope. QueueStatus contains application data and is not a transport control.
-  if (systemEvent) {
+  if (isTransportControlEvent(event)) {
     return (!context.tenantId || !event.tenant_id || event.tenant_id === context.tenantId)
       && (!memory || !eventMemory || matchesArchive);
   }
@@ -188,6 +194,9 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   const handlers = new Set<EventHandler>();
   let isClosing = false;
   let lastEventId: string | null = null;
+  let tenantId = options.tenantId;
+  let bindingPending = false;
+  let bindingGeneration = 0;
   let isFetchConnected = false;
   let fetchReconnectAttempts = 0;
 
@@ -200,10 +209,11 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   };
 
   const typePrefixes = options.typePrefixes;
-  const requiresTenantContext = Boolean(
-    (options.authorization || options.allowTenantless === false)
-    && !options.tenantId && options.allowTenantless !== true,
-  );
+  const requiresTenantContext = () => bindingPending || (!tenantId && Boolean(
+    options.rebindTenant || (
+      (options.authorization || options.allowTenantless === false) && options.allowTenantless !== true
+    ),
+  ));
 
   function getEventsUrl(): string {
     const normalizedBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
@@ -223,15 +233,18 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   }
 
   function matchesContext(event: ServerEvent): boolean {
-    if (requiresTenantContext) return false;
+    if (requiresTenantContext()) return false;
     // A tenantless session has no verified identity to match attributed events.
-    if (options.allowTenantless === true && !options.tenantId && event.tenant_id) return false;
-    return eventMatchesRealtimeContext(event, options);
+    if (options.allowTenantless === true && !tenantId && event.tenant_id) return false;
+    return eventMatchesRealtimeContext(event, { ...options, tenantId });
   }
 
   function dispatchEvent(data: ServerEvent, eventId?: string): void {
-    if (isClosing) return;
+    if (isClosing || requiresTenantContext()) return;
     const unwrapped = unwrapServerEventEnvelope(data as Record<string, unknown>);
+    // Application data requires canonical attribution; transport controls may
+    // omit it after binding. Context matching still rejects conflicting scopes.
+    if (tenantId && data.tenant_id !== tenantId && !isTransportControlEvent(unwrapped)) return;
     if (!matchesContext(unwrapped)) return;
     const replayCursor = typeof unwrapped.event_id === 'string' ? unwrapped.event_id : eventId;
     if (replayCursor) {
@@ -281,7 +294,7 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
 
       // Let the server return its real 401/403 for an unbound session. A
       // successful stream requires a tenant filter or explicit tenantless admission.
-      if (requiresTenantContext) {
+      if (requiresTenantContext()) {
         await response.body?.cancel().catch(() => undefined);
         notifyStatus('auth-required');
         return;
@@ -356,7 +369,7 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
       const delay = Math.min(1000 * Math.pow(2, fetchReconnectAttempts), 15000);
       fetchReconnectAttempts++;
       reconnectTimeout = setTimeout(() => {
-        connectFetch();
+        connect();
       }, delay);
     } else {
       notifyStatus('closed');
@@ -401,7 +414,7 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
     if (isClosing || eventSource) return;
 
     try {
-      if (options.authorization || options.tenantId) {
+      if (options.authorization || tenantId) {
         throw new Error('Native EventSource is unavailable for authenticated realtime sessions.');
       }
       notifyStatus('connecting');
@@ -470,7 +483,7 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
           if (!isClosing && handlers.size > 0) {
             notifyStatus('reconnecting');
             reconnectTimeout = setTimeout(() => {
-              connectNative();
+              connect();
             }, 2000);
           } else {
             notifyStatus('closed');
@@ -570,7 +583,7 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
       const delay = Math.min(1000 * Math.pow(2, fetchReconnectAttempts), 15000);
       fetchReconnectAttempts++;
       reconnectTimeout = setTimeout(() => {
-        connectHostProxy();
+        connect();
       }, delay);
     } else {
       notifyStatus('closed');
@@ -578,14 +591,47 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
   }
 
   function connect(): void {
+    if (isClosing || eventSource || fetchAbort || bindingPending) return;
+    if (reconnectTimeout) {
+      clearTimeout(reconnectTimeout);
+      reconnectTimeout = null;
+    }
+    // All entry points share this gate, including subscribe after failure.
+    const rebindTenant = options.rebindTenant;
+    if (rebindTenant) {
+      bindingPending = true;
+      const generation = ++bindingGeneration;
+      void (async () => {
+        let nextTenant: string | null = null;
+        try {
+          nextTenant = await rebindTenant();
+        } catch {
+          // Never retain the previous binding when identity lookup fails.
+        }
+        if (isClosing || generation !== bindingGeneration) return;
+        if (nextTenant !== tenantId) lastEventId = null;
+        tenantId = nextTenant;
+        bindingPending = false;
+        if (!tenantId) {
+          notifyStatus('tenant-context-unavailable');
+          return;
+        }
+        connectTransport();
+      })();
+      return;
+    }
+    connectTransport();
+  }
+
+  function connectTransport(): void {
     // Prefer the direct host-adapter path when an embedding shell provides
     // one — avoids the synthetic-ReadableStream pitfall on Linux WebKit2GTK.
-    if (requiresTenantContext) {
+    if (requiresTenantContext()) {
       // Obtain the authoritative rejection status without consuming events.
       connectFetch();
     } else if (getHostAdapter()) {
       connectHostProxy();
-    } else if (isTauri() || options.preferFetch || options.authorization || options.tenantId) {
+    } else if (isTauri() || options.preferFetch || options.authorization || tenantId) {
       connectFetch();
     } else {
       connectNative();
@@ -594,6 +640,8 @@ export function createEventsClient(baseUrl: string, options: EventsClientOptions
 
   function closeConnection(): void {
     isClosing = true;
+    bindingGeneration++;
+    bindingPending = false;
     nativeGeneration++;
     nativeProbeAbort?.abort();
     nativeProbeAbort = null;

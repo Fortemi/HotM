@@ -75,6 +75,18 @@ async function installHealthyRoutes(page: Page, auth: Record<string, unknown>) {
     healthy,
   );
   await page.route('**/api/v1/health', healthy);
+  await page.route('**/api/v1/me', route => {
+    const authenticated = Boolean(route.request().headers().authorization);
+    return route.fulfill({
+      status: authenticated ? 200 : 401, contentType: 'application/json',
+      body: JSON.stringify(authenticated ? {
+        tenant_id: auth.mode === 'oauth' ? '00000000-0000-0000-0000-000000000000'
+          : '11111111-1111-4111-8111-111111111111',
+        iss: 'https://fortemi.example', sub: 'authenticated-user', kind: 'user',
+        credential_class: 'bearer', scopes: ['read'], email_verified: false, email_unverified: false,
+      } : { error: 'Authentication required' }),
+    });
+  });
   await page.route('**/api/v1/archives**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
   });
@@ -98,23 +110,28 @@ async function openSidebar(page: Page) {
 
 test.describe('Realtime auth and reachability status', () => {
   for (const scenario of [
-    { name: 'public', schema: 'public', hosted: false, legacy: false, anonymous: false },
-    { name: 'research', schema: 'archive_research', hosted: false, legacy: false, anonymous: false },
-    { name: 'public', schema: 'public', hosted: false, legacy: true, anonymous: false },
-    { name: 'research', schema: 'archive_research', hosted: false, legacy: true, anonymous: false },
-    { name: 'research', schema: 'archive_research', hosted: false, legacy: true, anonymous: true },
-    { name: 'research', schema: 'archive_research', hosted: true, legacy: false, anonymous: false },
+    { name: 'public', schema: 'public', hosted: false, external: false, legacy: false, anonymous: false },
+    { name: 'research', schema: 'archive_research', hosted: false, external: false, legacy: false, anonymous: false },
+    { name: 'public', schema: 'public', hosted: false, external: false, legacy: true, anonymous: false },
+    { name: 'research', schema: 'archive_research', hosted: false, external: false, legacy: true, anonymous: false },
+    { name: 'research', schema: 'archive_research', hosted: true, external: false, legacy: false, anonymous: false },
+    { name: 'public', schema: 'public', hosted: false, external: 'OIDC', legacy: false, anonymous: false },
+    { name: 'research', schema: 'archive_research', hosted: false, external: 'PAT', legacy: false, anonymous: false },
   ]) {
-    test(`filters and replays ${scenario.hosted ? 'hosted' : scenario.anonymous ? 'anonymous' : 'tenantless'} ${scenario.name} events (legacy=${scenario.legacy})`, async ({ page }) => {
-      const tenant = '11111111-1111-4111-8111-111111111111';
+    test(`filters and replays ${scenario.hosted ? 'hosted' : scenario.external || (scenario.anonymous ? 'local' : 'community')} ${scenario.name} events (legacy=${scenario.legacy})`, async ({ page }) => {
+      const tenant = scenario.hosted || scenario.external ? '11111111-1111-4111-8111-111111111111'
+        : '00000000-0000-0000-0000-000000000000';
       const token = scenario.hosted
         ? `header.${Buffer.from(JSON.stringify({ 'fortemi:tenant_id': tenant })).toString('base64url')}.signature`
-        : scenario.anonymous ? null : 'synthetic-personal-session';
+        : scenario.external === 'OIDC'
+          ? `header.${Buffer.from(JSON.stringify({ iss: 'https://idp.example.com', sub: 'user' })).toString('base64url')}.signature`
+          : scenario.external === 'PAT' ? 'fortemi_pat_opaque'
+            : scenario.anonymous ? null : 'synthetic-personal-session';
       await page.addInitScript(({ token, name }) => {
         if (token) localStorage.setItem('hotm_api_bearer_token', token);
         if (name !== 'public') localStorage.setItem('hotm_active_memory', name);
       }, { token, name: scenario.name });
-      await installHealthyRoutes(page, {
+      await installHealthyRoutes(page, scenario.external ? authFixture.modes.external_oidc : {
         required: !scenario.anonymous, mode: scenario.hosted ? 'hosted_oauth' : scenario.anonymous ? 'anonymous_local' : 'oauth',
         oauth_issuer_configured: !scenario.anonymous, tenant_context_available: scenario.hosted,
       });
@@ -132,9 +149,8 @@ test.describe('Realtime auth and reachability status', () => {
       await expect.poll(() => requests.length).toBe(1);
       const envelope = (eventType: string) => {
         const value = structuredClone(producerFixtures.cases.find((entry: { eventType: string }) => entry.eventType === eventType).envelope);
-        value.memory = scenario.name;
-        if (scenario.hosted) value.tenant_id = tenant;
-        else delete value.tenant_id;
+        value.memory = scenario.schema;
+        value.tenant_id = tenant;
         if (!scenario.legacy) Object.assign(value, { archive_name: scenario.name, archive_schema: scenario.schema });
         return value;
       };
@@ -142,11 +158,13 @@ test.describe('Realtime auth and reachability status', () => {
         `id: ${value.event_id}\nevent: ${value.event_type}\ndata: ${JSON.stringify(value)}\n\n`;
       const accepted = envelope('note.created');
       const rejected = { ...accepted, event_id: 'foreign-event',
-        ...(scenario.hosted ? { tenant_id: '22222222-2222-4222-8222-222222222222' }
-          : { archive_schema: 'archive_other' }) };
-      const tenantlessHosted = { ...accepted, event_id: 'missing-tenant', tenant_id: undefined };
+        tenant_id: '22222222-2222-4222-8222-222222222222' };
+      const missingTenant = { ...accepted, event_id: 'missing-tenant', tenant_id: undefined,
+        metadata: { tenant_id: tenant } };
+      const nullTenant = { ...accepted, event_id: 'null-tenant', tenant_id: null,
+        metadata: { tenant_id: tenant } };
       await requests[0].fulfill({ contentType: 'text/event-stream',
-        body: frame(accepted) + frame(rejected) + (scenario.hosted ? frame(tenantlessHosted) : '') });
+        body: frame(accepted) + frame(rejected) + frame(missingTenant) + frame(nullTenant) });
       await expect(page.getByText('NoteCreated received.', { exact: true })).toBeVisible();
       await expect(page.getByText('buffer: 1/200', { exact: true })).toBeVisible();
       await expect.poll(() => requests.length).toBe(2);
@@ -157,11 +175,90 @@ test.describe('Realtime auth and reachability status', () => {
       expect(headers['last-event-id']).toBe(accepted.event_id);
       const replayed = envelope('note.updated');
       if (scenario.legacy) replayed.memory = scenario.schema;
-      await requests[1].fulfill({ contentType: 'text/event-stream', body: frame(replayed) });
+      await requests[1].fulfill({ contentType: 'text/event-stream',
+        body: frame(replayed) + frame(rejected) + frame(missingTenant) + frame(nullTenant) });
       await expect(page.getByText('NoteUpdated received.', { exact: true })).toBeVisible();
       await expect(page.getByText('buffer: 2/200', { exact: true })).toBeVisible();
+      await expect.poll(() => requests.length).toBe(3);
+      expect(requests[2].request().headers()['last-event-id']).toBe(replayed.event_id);
     });
   }
+
+  for (const name of ['public', 'research']) {
+    test(`preserves anonymous tenantless ${name} live/replay without /me binding`, async ({ page }) => {
+      await page.addInitScript(name => {
+        if (name !== 'public') localStorage.setItem('hotm_active_memory', name);
+      }, name);
+      await installHealthyRoutes(page, authFixture.modes.anonymous_local);
+      // Keep the allowed legacy command channel isolated from a local server.
+      await page.routeWebSocket('**/api/v1/ws**', () => {});
+      let meRequests = 0;
+      await page.route('**/api/v1/me', route => {
+        meRequests++;
+        return route.fulfill({ status: 401, contentType: 'application/json',
+          body: JSON.stringify({ error: 'Authentication required' }) });
+      });
+      const schema = name === 'public' ? 'public' : 'archive_research';
+      await page.route('**/api/v1/memory/context*', route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify({ name, schema_name: schema }),
+      }));
+      await page.route('**/api/v1/notes?*', route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify({ notes: [], total: 0 }),
+      }));
+      const requests: Route[] = [];
+      await page.route('**/api/v1/events**', route => { requests.push(route); });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /open realtime activity/i }).click();
+      await expect.poll(() => requests.length).toBe(1);
+      const value = structuredClone(producerFixtures.cases.find((c: { eventType: string }) => c.eventType === 'note.created').envelope);
+      delete value.tenant_id;
+      value.memory = schema;
+      const frame = (id: string, tenantId?: string) => `id: ${id}\nevent: note.created\ndata: ${JSON.stringify({
+        ...value, event_id: id, tenant_id: tenantId,
+      })}\n\n`;
+      const liveId = value.event_id;
+      const replayId = '018f7d2d-0000-7000-8000-000000000001';
+      await requests[0].fulfill({ contentType: 'text/event-stream',
+        body: frame(liveId) + frame('foreign', '11111111-1111-4111-8111-111111111111') });
+      await expect(page.getByText('buffer: 1/200', { exact: true })).toBeVisible();
+      await expect.poll(() => requests.length).toBe(2);
+      const headers = requests[1].request().headers();
+      expect(headers.authorization).toBeUndefined();
+      expect(headers['x-fortemi-memory']).toBe(name === 'public' ? undefined : name);
+      expect(headers['last-event-id']).toBe(liveId);
+      await requests[1].fulfill({ contentType: 'text/event-stream', body: frame(replayId) });
+      await expect(page.getByText('buffer: 2/200', { exact: true })).toBeVisible();
+      await expect.poll(() => requests.length).toBe(3);
+      expect(requests[2].request().headers()['last-event-id']).toBe(replayId);
+      expect(meRequests).toBe(0);
+    });
+  }
+
+  test('fails closed on anonymous /me 401 in a binding-required mode', async ({ page }) => {
+    await installHealthyRoutes(page, authFixture.modes.external_oidc);
+    let meRequests = 0;
+    await page.route('**/api/v1/me', route => {
+      meRequests++;
+      expect(route.request().headers().authorization).toBeUndefined();
+      return route.fulfill({ status: 401, contentType: 'application/json',
+        body: JSON.stringify({ error: 'Authentication required' }) });
+    });
+    await page.route('**/api/v1/notes?*', route => route.fulfill({
+      status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Unauthorized' }),
+    }));
+    let sseRequests = 0;
+    await page.route('**/api/v1/events**', route => {
+      sseRequests++;
+      return route.fulfill({ contentType: 'text/event-stream', body: '' });
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /open realtime activity/i }).click();
+    await expect(page.getByText('state: tenant-context-unavailable', { exact: true })).toBeVisible();
+    await expect(page.getByText('buffer: 0/200', { exact: true })).toBeVisible();
+    await expect(page.getByText('replay cursor: n/a', { exact: true })).toBeVisible();
+    expect(meRequests).toBe(1);
+    expect(sseRequests).toBe(0);
+  });
 
   test('rejects hosted/false/no-tenant compatibility before SSE admission', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('hotm_api_bearer_token', 'unbound-hosted-session'));
@@ -183,11 +280,14 @@ test.describe('Realtime auth and reachability status', () => {
   });
 
   for (const credential of ['OIDC', 'PAT']) {
-    test(`rejects external ${credential} attributed delivery/replay with a clear tenant status`, async ({ page }) => {
+    test(`rejects external ${credential} attributed delivery/replay when /me fails`, async ({ page }) => {
       const token = credential === 'PAT' ? 'fortemi_pat_opaque'
         : `header.${Buffer.from(JSON.stringify({ iss: 'https://idp.example.com', sub: 'user' })).toString('base64url')}.signature`;
       await page.addInitScript(token => localStorage.setItem('hotm_api_bearer_token', token), token);
       await installHealthyRoutes(page, authFixture.modes.external_oidc);
+      await page.route('**/api/v1/me', route => route.fulfill({
+        status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'Forbidden' }),
+      }));
       await page.route('**/api/v1/notes?*', route => route.fulfill({
         contentType: 'application/json', body: JSON.stringify({ notes: [], total: 0 }),
       }));
@@ -203,7 +303,7 @@ test.describe('Realtime auth and reachability status', () => {
       await page.goto('/', { waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: /open realtime activity/i }).click();
       await expect(page.getByText('state: tenant-context-unavailable', { exact: true })).toBeVisible();
-      await expect(page.getByText('Realtime is unavailable because Fortemi does not expose this session’s verified tenant context.', { exact: true })).toBeVisible();
+      await expect(page.getByText('Realtime is unavailable because this session’s verified tenant context could not be loaded. Sign in again or reconnect to retry.', { exact: true })).toBeVisible();
       await expect(page.getByText('buffer: 0/200', { exact: true })).toBeVisible();
       await expect(page.getByText('replay cursor: n/a', { exact: true })).toBeVisible();
       await page.waitForTimeout(1200);
@@ -293,6 +393,7 @@ test.describe('Realtime auth and reachability status', () => {
       }
       window.WebSocket = MockWebSocket as unknown as typeof WebSocket;
     });
+    // Anonymous admission must not require /me, which returns 401 here.
     await installHealthyRoutes(page, {
       required: false,
       mode: 'anonymous_local',

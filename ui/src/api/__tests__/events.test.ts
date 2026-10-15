@@ -150,6 +150,62 @@ describe('events client replay handling', () => {
     client.close();
   });
 
+  it.each(['hosted', '/me-bound'])('delivers unscoped transport controls after %s binding on live and replay', async session => {
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => new Response(
+      new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } }),
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    let finish!: (tenant: string) => void;
+    const rebindTenant = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+    const handler = vi.fn();
+    const client = createEventsClient('http://localhost:3000/api/v1', {
+      authorization: 'Bearer fixture-token', memory: 'research', memorySchema: 'archive_research',
+      tenantId: session === 'hosted' ? 'tenant-a' : null, allowTenantless: false,
+      ...(session === '/me-bound' ? { rebindTenant } : {}),
+    });
+    const emit = (index: number, type: string, id: string, scope = {}) => streams[index].enqueue(
+      new TextEncoder().encode(`id: ${id}\nevent: ${type}\ndata: ${JSON.stringify({ type, ...scope })}\n\n`),
+    );
+    client.subscribe(handler);
+    if (session === '/me-bound') {
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+      expect(client.replayCursor).toBeNull();
+      finish('tenant-a');
+    }
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    for (const [index, type] of ['resync_required', 'events.lagged'].entries()) {
+      emit(0, type, `${type}-unscoped`);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(index * 2 + 1));
+      expect(handler.mock.lastCall?.[0]).toMatchObject({ type });
+      expect(handler.mock.lastCall?.[0].tenant_id).toBeUndefined();
+      emit(0, type, `${type}-scoped`, { tenant_id: 'tenant-a', archive_schema: 'archive_research' });
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(index * 2 + 2));
+      emit(0, type, `${type}-foreign-tenant`, { tenant_id: 'tenant-b' });
+      emit(0, type, `${type}-foreign-archive`, { archive_schema: 'archive_other' });
+      emit(0, type, `${type}-foreign-memory`, { memory: 'archive_other' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(handler).toHaveBeenCalledTimes(index * 2 + 2);
+      expect(client.replayCursor).toBe(`${type}-scoped`);
+    }
+    streams[0].close();
+    await vi.advanceTimersByTimeAsync(1000);
+    if (session === '/me-bound') {
+      expect(rebindTenant).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      finish('tenant-a');
+    }
+    await vi.waitFor(() => expect(streams).toHaveLength(2));
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Last-Event-ID')).toBe('events.lagged-scoped');
+    emit(1, 'resync_required', 'replay-resync');
+    emit(1, 'events.lagged', 'replay-lagged');
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(6));
+    expect(client.replayCursor).toBe('replay-lagged');
+    client.close();
+    streams[1].close();
+  });
+
   it('classifies authenticated SSE 401 as auth-required without retrying as a transport outage', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response('', { status: 401, statusText: 'Unauthorized' }),
@@ -167,6 +223,160 @@ describe('events client replay handling', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(statuses).not.toContain('reconnecting');
+    client.close();
+  });
+
+  it.each(['null', 'rejection'])('gates subscriptions during binding and after a %s rebind failure', async failure => {
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => new Response(
+      new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } }),
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    let finish!: (tenant: string | null) => void;
+    let fail!: (error: Error) => void;
+    const rebindTenant = vi.fn(() => new Promise<string | null>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    })).mockResolvedValueOnce('tenant-a');
+    const statuses: EventsClientStatus[] = [];
+    const handler = vi.fn();
+    const lateHandler = vi.fn();
+    const client = createEventsClient('http://localhost:3000/api/v1', {
+      tenantId: 'tenant-a', rebindTenant,
+      onStatusChange: status => statuses.push(status),
+    });
+    const emit = (index: number, id: string, tenant: string) => streams[index].enqueue(new TextEncoder().encode(
+      `id: ${id}\nevent: note.updated\ndata: ${JSON.stringify({
+        event_type: 'note.updated', tenant_id: tenant, payload: { type: 'NoteUpdated' },
+      })}\n\n`,
+    ));
+    client.subscribe(handler);
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    emit(0, 'accepted', 'tenant-a');
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    streams[0].close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(rebindTenant).toHaveBeenCalledTimes(2);
+    client.subscribe(lateHandler);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(client.replayCursor).toBe('accepted');
+    if (failure === 'null') finish(null);
+    else fail(new Error('lookup unavailable'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses[statuses.length - 1]).toBe('tenant-context-unavailable');
+    expect(client.replayCursor).toBeNull();
+    client.subscribe(vi.fn());
+    expect(rebindTenant).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    finish('tenant-b');
+    await vi.waitFor(() => expect(streams).toHaveLength(2));
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).has('Last-Event-ID')).toBe(false);
+    emit(1, 'foreign-old-identity', 'tenant-a');
+    emit(1, 'foreign', 'tenant-c');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(handler).toHaveBeenCalledOnce();
+    expect(lateHandler).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+    emit(1, 'new-identity', 'tenant-b');
+    await vi.waitFor(() => expect(lateHandler).toHaveBeenCalledOnce());
+    expect(client.replayCursor).toBe('new-identity');
+    client.close();
+    streams[1].close();
+  });
+
+  it.each(['null', 'rejection'])('does not open or deliver control/data frames while binding is pending or fails (%s)', async failure => {
+    const frames = ['resync_required', 'events.lagged', 'note.updated'].map(type =>
+      `id: ${type}\nevent: ${type}\ndata: ${JSON.stringify({ type, tenant_id: 'previous-tenant' })}\n\n`,
+    ).join('');
+    const fetchMock = vi.fn().mockResolvedValue(new Response(frames));
+    vi.stubGlobal('fetch', fetchMock);
+    let finish!: (tenant: string | null) => void;
+    let fail!: (error: Error) => void;
+    const handler = vi.fn();
+    const statuses: EventsClientStatus[] = [];
+    const client = createEventsClient('http://localhost:3000/api/v1', {
+      tenantId: 'previous-tenant',
+      rebindTenant: () => new Promise<string | null>((resolve, reject) => { finish = resolve; fail = reject; }),
+      onStatusChange: status => statuses.push(status),
+    });
+    client.subscribe(handler);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+    if (failure === 'null') finish(null);
+    else fail(new Error('binding unavailable'));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statuses).toEqual(['tenant-context-unavailable']);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+    client.close();
+  });
+
+  it('waits for the initial binding and discards it if the client is closed', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    let finish!: (tenant: string) => void;
+    const rebindTenant = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+    const client = createEventsClient('http://localhost:3000/api/v1', { rebindTenant });
+    const handler = vi.fn();
+    client.subscribe(handler);
+    client.subscribe(vi.fn());
+    expect(rebindTenant).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    client.close();
+    finish('old-identity');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+  });
+
+  it('admits the current tenant only after the initial pending binding completes', async () => {
+    const frame = (tenantId: string) => `id: ${tenantId}\nevent: note.updated\ndata: ${JSON.stringify({
+      event_type: 'note.updated', tenant_id: tenantId, payload: { type: 'NoteUpdated' },
+    })}\n\n`;
+    const fetchMock = vi.fn().mockResolvedValue(new Response(frame('foreign') + frame('verified')));
+    vi.stubGlobal('fetch', fetchMock);
+    let finish!: (tenant: string) => void;
+    const rebindTenant = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+    const client = createEventsClient('http://localhost:3000/api/v1', { allowTenantless: false, rebindTenant });
+    const handler = vi.fn();
+    client.subscribe(handler);
+    client.subscribe(vi.fn());
+    expect(rebindTenant).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(client.replayCursor).toBeNull();
+    finish('verified');
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    expect(handler.mock.calls[0][0].tenant_id).toBe('verified');
+    expect(client.replayCursor).toBe('verified');
+    client.close();
+  });
+
+  it.each([undefined, null])('rejects top-level tenant %s despite matching legacy metadata on live and replay', async tenant => {
+    const frame = (id: string, tenantId: string | null | undefined) =>
+      `id: ${id}\nevent: note.updated\ndata: ${JSON.stringify({
+        event_id: id, event_type: 'note.updated', tenant_id: tenantId,
+        metadata: { tenant_id: 'tenant-a' }, payload: { type: 'NoteUpdated', tenant_id: 'tenant-a' },
+      })}\n\n`;
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(frame('bad-live', tenant) + frame('accepted', 'tenant-a') + frame('bad-live-tail', tenant)))
+      .mockResolvedValueOnce(new Response(frame('bad-replay', tenant)))
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    const handler = vi.fn();
+    const client = createEventsClient('http://localhost:3000/api/v1', { tenantId: 'tenant-a' });
+    client.subscribe(handler);
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    expect(client.replayCursor).toBe('accepted');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Last-Event-ID')).toBe('accepted');
+    expect(handler).toHaveBeenCalledOnce();
+    expect(client.replayCursor).toBe('accepted');
     client.close();
   });
 

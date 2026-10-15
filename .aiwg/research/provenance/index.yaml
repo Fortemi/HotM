@@ -1,8 +1,36 @@
 metadata:
   schema_version: 1.0.0
-  updated_at: 2026-09-14T17:05:17.539Z
-  record_count: 374
+  updated_at: 2026-10-15T03:41:27.847Z
+  record_count: 388
 records:
+  - entity: urn:aiwg:artifact:ui/src/api/__tests__/events.test.ts
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:.aiwg/reports/hotm-322-verified-tenant.json
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:.aiwg/architecture/adr/ADR-010-fortemi-v2026-07-api-coverage.md
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:.aiwg/architecture/sad-fortemi-integration-addendum-2026-07.md
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:.aiwg/reports/fortemi-v2026-07-api-integration-traceability.md
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:.aiwg/requirements/fortemi-api-integration-requirements-2026-07.md
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:.aiwg/testing/api-contract-test-plan-addendum-2026-07.md
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:docs/testing/realtime-convergence.md
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:ui/e2e/tests/realtime-auth-status.spec.ts
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:ui/src/api/contracts/fortemi-me-tenant-contract.json
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:ui/src/api/events.ts
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:ui/src/components/debug/RealtimeEventInspector.tsx
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:ui/src/services/__tests__/websocket-archive-context.test.ts
+    record: records/hotm-322-verified-tenant.prov.yaml
+  - entity: urn:aiwg:artifact:ui/src/services/websocket.ts
+    record: records/hotm-322-verified-tenant.prov.yaml
   - entity: urn:aiwg:artifact:ui/src/components/HallOfMind.tsx
     record: records/lane-b-hotm-mobile-note-controls-cycle98.prov.yaml
   - entity: urn:aiwg:artifact:ui/src/components/RegeneratePanel.tsx

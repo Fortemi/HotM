@@ -270,6 +270,12 @@ class WebSocketService {
             this.transportMode = 'none';
             this.notifyConnection(false);
             this.notifyConnectionState('auth-required');
+          } else if (status === 'tenant-context-unavailable') {
+            this.sseConnected = false;
+            this.isConnected = false;
+            this.transportMode = 'none';
+            this.notifyConnection(false);
+            this.notifyConnectionState('tenant-context-unavailable');
           } else if (status === 'incompatible') {
             this.sseConnected = false;
             this.isConnected = false;
@@ -371,22 +377,51 @@ class WebSocketService {
 
       const compatibility = await api.compatibilityGate.preflight();
       if (!current()) return;
-      // At fbc531c865492e9c1cc1cb639a52b5248d536a3d, /me omits the
-      // verified tenant. External OIDC/PAT streams carry it, so neither a
-      // decoded token hint nor the first event can safely bind this session.
-      if (compatibility.auth.mode === 'external_oidc') {
+      // Fortemi #1207 binds /me to the same verified tenant as live/replayed
+      // envelopes. Keep this binding private to this connection generation.
+      const resolveVerifiedTenant = async (): Promise<string | null> => {
+        try {
+          const principal = await api.client.get<{ tenant_id?: unknown } | null>('/me');
+          if (!current()) return null;
+          const tenant = principal?.tenant_id;
+          return typeof tenant === 'string'
+            && tenant.length === 36
+            && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(tenant)
+            ? tenant : null;
+        } catch {
+          return null;
+        }
+      };
+      const anonymousLocal = !compatibility.auth.required
+        && compatibility.auth.mode === 'anonymous_local';
+      // /me requires a principal (#1207). Anonymous community admission keeps
+      // the tenantless single-tenant behavior from 6c2c8c9.
+      const needsVerifiedTenant = !anonymousLocal
+        && compatibility.auth.tenant_context_available === false;
+      const streamTenant = needsVerifiedTenant ? await resolveVerifiedTenant() : tenantId;
+      if (!current()) return;
+      if (needsVerifiedTenant && !streamTenant) {
         this.notifyConnectionState('tenant-context-unavailable');
         return;
       }
-      this.anonymousLocalAdvertised = !compatibility.auth.required
-        && compatibility.auth.mode === 'anonymous_local';
+      this.anonymousLocalAdvertised = anonymousLocal;
+      // Admission already completed the first lookup. Consume that result once
+      // through the EventsClient gate; every later attempt fetches /me afresh.
+      let initialBindingAvailable = true;
       const context: EventsClientOptions = {
-        authorization: token ? `Bearer ${token}` : null, memory, tenantId,
-        allowTenantless: ['anonymous_local', 'oauth'].includes(compatibility.auth.mode)
+        authorization: token ? `Bearer ${token}` : null, memory, tenantId: streamTenant,
+        allowTenantless: anonymousLocal
           && compatibility.deployment?.mode !== 'hosted_multi_tenant'
           && compatibility.auth.tenant_context_available === false,
+        ...(needsVerifiedTenant ? { rebindTenant: () => {
+          if (initialBindingAvailable) {
+            initialBindingAvailable = false;
+            return Promise.resolve(streamTenant);
+          }
+          return resolveVerifiedTenant();
+        } } : {}),
       };
-      if ((token && (tenantId || context.allowTenantless)) || (memory && context.allowTenantless)) {
+      if ((streamTenant && (token || needsVerifiedTenant)) || ((token || memory) && context.allowTenantless)) {
         Object.assign(context, await resolveRealtimeArchive(api.archives, memory));
         if (!current()) return;
       }

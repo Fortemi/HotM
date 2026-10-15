@@ -84,7 +84,7 @@ export function RealtimeEventInspector() {
 
           {connectionState === 'tenant-context-unavailable' && (
             <p role="status" className="text-sm text-destructive">
-              Realtime is unavailable because Fortemi does not expose this session’s verified tenant context.
+              Realtime is unavailable because this session’s verified tenant context could not be loaded. Sign in again or reconnect to retry.
             </p>
           )}
 

@@ -1,0 +1,93 @@
+metadata:
+  schema_version: 1.0.0
+  created_at: 2026-10-15T03:06:53.466Z
+  description: "HotM #322 round-3 transport-control delivery and optional-bearer
+    archive-resolution corrections, preserving round-2 binding gates"
+  updated_at: 2026-10-15T03:41:27.847Z
+entity:
+  id: urn:aiwg:artifact:.aiwg/reports/hotm-322-verified-tenant.json
+  type: artifact_bundle
+  created_at: 2026-10-15T03:06:53.466Z
+  checksum: sha256:98e4bd770b0a9d983d502c0f5ddc4c44e50a4b025df3dce06a4f702072c187e5
+  size_bytes: 20264
+  attributes:
+    base_revision: 6c2c8c98619fcb5a048934689c3f7bdd249c5aa5
+    artifacts:
+      - path: .aiwg/architecture/adr/ADR-010-fortemi-v2026-07-api-coverage.md
+        size_bytes: 49598
+        sha256: ed215ea98e427216afc56737bb616ee81ddad2ea5955e84176f95a3282e57db7
+      - path: .aiwg/architecture/sad-fortemi-integration-addendum-2026-07.md
+        size_bytes: 56646
+        sha256: ee7242afca85b5b4a1ea68d614ecdfc670555fdb8a9a82c31e3f8e3b59e9abf6
+      - path: .aiwg/reports/fortemi-v2026-07-api-integration-traceability.md
+        size_bytes: 50580
+        sha256: 7e8ef65e3ed384fd8d72cf8bdecb6bbe9e151e16377ce25219f7243046c4ab03
+      - path: .aiwg/requirements/fortemi-api-integration-requirements-2026-07.md
+        size_bytes: 46425
+        sha256: 8ccdfa978f1a11fb8b107e82c3d2439a149257bec75adef5eb1e4b12cf9cf535
+      - path: .aiwg/testing/api-contract-test-plan-addendum-2026-07.md
+        size_bytes: 54512
+        sha256: 2d92c1ea6f9a962de9dc50cc9c87e75e710ad98ab766d63754e91596f805971e
+      - path: docs/testing/realtime-convergence.md
+        size_bytes: 11806
+        sha256: 9809f0924f65e32815a8ecc75404477fdd146f66dbb91973676d4b2603532542
+      - path: ui/e2e/tests/realtime-auth-status.spec.ts
+        size_bytes: 24151
+        sha256: f417051f2b9efd2feaf2332d6c8c1e713eb024b8ff3192e6225c931d17973b3d
+      - path: ui/src/api/__tests__/events.test.ts
+        size_bytes: 38559
+        sha256: c6119d5cf8ec44e0d8c0ee49654ce2ea6855717d206850eef11f4836ff2fb56c
+      - path: ui/src/api/contracts/fortemi-me-tenant-contract.json
+        size_bytes: 3300
+        sha256: d69b7952406a96bc6f4d077fc45dcf3dadcc1f2ec784093caf21f963a7ea9f4b
+      - path: ui/src/api/events.ts
+        size_bytes: 24418
+        sha256: 2e5a8ffdfdb7ea6bb9bb06389822d2b661a9a9d9890b3760d3b4eda0a20a231d
+      - path: ui/src/components/debug/RealtimeEventInspector.tsx
+        size_bytes: 6528
+        sha256: 0424ecda670ed43d736f972079a64f147179b5558d8983065cfad6bf1b937a94
+      - path: ui/src/services/__tests__/websocket-archive-context.test.ts
+        size_bytes: 30628
+        sha256: a4f561dcfb6e614360f7356efad700111f31c5b8e515137423c3f32772d05ae4
+      - path: ui/src/services/websocket.ts
+        size_bytes: 27911
+        sha256: a72e4a317048a9f0b21c92c5873b3b09628f8c055c99a72565e308c175630f0b
+activity:
+  id: urn:aiwg:activity:modification:verified-realtime-tenant:hotm-322
+  type: modification
+  started_at: 2026-10-15T03:06:53.466Z
+  ended_at: 2026-10-15T03:41:27.847Z
+  description: Restore bound transport-control delivery and anonymous
+    optional-bearer archive filtering, retain canonical tenant and
+    pending/failed binding rejection, compare baseline behavior and refresh
+    default-parallel verification receipts
+agent:
+  id: urn:aiwg:agent:codex-gpt-6
+  type: ai_assistant
+  name: Codex
+  version: gpt-6
+  tool: codex
+relationships:
+  wasGeneratedBy:
+    entity: urn:aiwg:artifact:.aiwg/reports/hotm-322-verified-tenant.json
+    activity: urn:aiwg:activity:modification:verified-realtime-tenant:hotm-322
+    time: 2026-10-15T03:41:27.847Z
+  used:
+    - activity: urn:aiwg:activity:modification:verified-realtime-tenant:hotm-322
+      entity: urn:gitea:Fortemi/HotM:issue:322
+      role: requirement
+    - activity: urn:aiwg:activity:modification:verified-realtime-tenant:hotm-322
+      entity: urn:git:Fortemi/fortemi:2b854266ebec21ff3fe04b56cf519f0f248cbe07:contracts/openapi/openapi.yaml
+      role: producer-contract
+  wasDerivedFrom:
+    - entity: urn:aiwg:artifact:.aiwg/reports/hotm-322-verified-tenant.json
+      source: urn:git:Fortemi/fortemi:2b854266ebec21ff3fe04b56cf519f0f248cbe07:contracts/openapi/openapi.yaml
+      derivation_type: derives_from
+      activity: urn:aiwg:activity:modification:verified-realtime-tenant:hotm-322
+  wasAssociatedWith:
+    activity: urn:aiwg:activity:modification:verified-realtime-tenant:hotm-322
+    agent: urn:aiwg:agent:codex-gpt-6
+    role: primary_author
+  wasAttributedTo:
+    entity: urn:aiwg:artifact:.aiwg/reports/hotm-322-verified-tenant.json
+    agent: urn:aiwg:agent:codex-gpt-6

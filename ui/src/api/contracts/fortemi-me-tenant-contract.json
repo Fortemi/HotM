@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "producer": {
+    "repository": "Fortemi/fortemi",
+    "commit": "2b854266ebec21ff3fe04b56cf519f0f248cbe07",
+    "path": "contracts/openapi/openapi.yaml",
+    "sha256": "d69844e73917d23d8337dc166147ae7d80ef9492e5d442c755154642e1dcd462"
+  },
+  "operation": {
+    "path": "/api/v1/me",
+    "method": "get",
+    "tags": [
+      "System"
+    ],
+    "operationId": "me",
+    "responses": {
+      "200": {
+        "description": "Current principal and verified tenant shared with SSE attribution",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MeResponse"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Authentication required or invalid credential"
+      },
+      "403": {
+        "description": "Principal, tenant or scopes not admitted"
+      },
+      "429": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        },
+        "description": "Global request rate limit exceeded"
+      }
+    },
+    "security": [
+      {
+        "bearerAuth": []
+      }
+    ]
+  },
+  "responseSchema": {
+    "type": "object",
+    "required": [
+      "tenant_id",
+      "iss",
+      "sub",
+      "kind",
+      "credential_class",
+      "scopes",
+      "email_verified",
+      "email_unverified"
+    ],
+    "properties": {
+      "azp": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Authorized party from the verified OIDC token; absent for PATs and legacy credentials."
+      },
+      "credential_class": {
+        "type": "string"
+      },
+      "email": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Optional OIDC token email attribution; absent for PATs and legacy credentials.\nNever used for authorization or account matching."
+      },
+      "email_unverified": {
+        "type": "boolean"
+      },
+      "email_verified": {
+        "type": "boolean",
+        "description": "True only when the verified token carries boolean `email_verified: true`."
+      },
+      "iss": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "pat_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uuid"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "sub": {
+        "type": "string"
+      },
+      "tenant_id": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Verified principal's tenant, byte-identical to its attributed SSE envelopes.\nConfigured owner in external-OIDC, verified hosted tenant, or reserved local owner."
+      },
+      "user_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uuid"
+      }
+    }
+  },
+  "evidenceScope": "Exact producer-owned /me operation and response schema at #1207. The tenant UUID is byte-identical to live/replay SSE attribution. Existing OpenAPI, AsyncAPI and compatibility receipts retain their independent pins. This is source-contract evidence, not live authorization or tenant-isolation qualification."
+}

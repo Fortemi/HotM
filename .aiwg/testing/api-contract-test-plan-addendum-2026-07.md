@@ -851,50 +851,86 @@ Fortemi/fortemi#1204 at `b3ed9ee42e756093eccac7d03fcc99b3eeb6d2cd` adds optional
 and `archive_schema` to EventEnvelope, retaining payload revision 1 and legacy
 `memory`. HotM preserves these fields and matches a supplied `archive_schema`
 strictly against the server-resolved canonical schema. Hosted sessions also
-require canonical matching for legacy `memory`. Explicitly admitted tenantless
-single-tenant legacy envelopes without `archive_schema` may instead match either
-the server-resolved request name or canonical schema. Request headers retain
-the archive name; the consumer never derives a schema from a display name.
+require canonical matching for legacy `memory`. The low-level decoder retains
+explicit legacy tenantless name/schema matching for anonymous community
+sessions; authenticated sessions bind verified tenants as described below.
+Request headers retain the archive name; the consumer never derives a schema from a display name.
 
 Validate default `public`, a named archive (`research` / `archive_research`),
 legacy name/schema envelopes, strict supplied-schema matching, rejected
 hosted/false/no-tenant metadata, foreign/missing hosted tenants, and replay
-cursors. External OIDC/PAT attributed fixtures assert terminal rejection for
-both delivery and replay until a producer verified-tenant contract exists.
+cursors. External OIDC/PAT fixtures assert verified `/me` binding and matching
+live/replayed delivery; lookup failures or malformed/missing tenants remain terminal.
 `events.test.ts` covers native decoding and fetch admission/replay;
 `websocket-archive-context.test.ts` covers compatibility-to-stream integration;
 `realtimeEventBus.test.ts` covers normalized archive fields. The mocked
 `realtime-auth-status.spec.ts` repeats archive/replay coverage on desktop and
-390px mobile. For round 2 run UI typecheck, full Vitest, `test:realtime`, and
-the mocked Playwright realtime spec on both viewports.
+390px mobile. For round 2 run UI typecheck, full Vitest, Playwright realtime
+on desktop/mobile, production build, and the npm audit gate at level high.
 Verify the refreshed 48-event producer fixture receipt and importer tests;
 the new archive cases augment the producer's existing legacy example envelopes.
 
-Round-2 admission policy: only `anonymous_local` and single-tenant `oauth` with
-explicit `tenant_context_available: false` may admit tenantless envelopes.
-`hosted_oauth` requires `tenant_context_available: true`; false/missing values
-or a hosted deployment advertising tenantless auth are incompatible. Hosted
-streams without an expected tenant never dispatch application events or advance
-replay, even when the HTTP response is 200.
+Verified tenant binding (HotM #322 / Fortemi #1207): external OIDC/PAT and
+authenticated sessions with `tenant_context_available: false` bind through
+`GET /api/v1/me` before SSE. The `anonymous_local`, `required: false` profile
+keeps the tenantless single-tenant admission from `6c2c8c9` and never uses `/me`
+for binding. `/me` requires an authenticated principal and returns 401 for
+anonymous requests; in a binding-required mode that rejection fails closed.
+The producer-owned operation and `MeResponse` schema are pinned in
+`ui/src/api/contracts/fortemi-me-tenant-contract.json` to Fortemi
+`2b854266ebec21ff3fe04b56cf519f0f248cbe07`, OpenAPI SHA-256
+`d69844e73917d23d8337dc166147ae7d80ef9492e5d442c755154642e1dcd462`.
+Its required UUID `tenant_id` is the principal's verified tenant, byte-identical
+to live/replayed SSE attribution: configured external-OIDC tenant, hosted tenant,
+or the reserved nil tenant (`00000000-0000-0000-0000-000000000000`) for an
+authenticated community principal. This additive operation pin leaves the
+independent OpenAPI, AsyncAPI, compatibility, shard and auth-profile receipts unchanged.
 
-External OIDC/PAT realtime is blocked with `tenant-context-unavailable` before
-opening SSE, including sessions with a decoded tenant hint. Inspection of
-Fortemi `fbc531c865492e9c1cc1cb639a52b5248d536a3d` (`fix-1206` and remote
-`main`, verified with read-only `ls-remote`) finds no verified tenant in `handlers/user_principal.rs`'s
-`MeResponse` or constructor. `system_compatibility.rs` exposes the boolean
-`tenant_context_available`, not a tenant ID; `handlers/archives.rs` returns only
-`name` and `schema_name`. Local `main` at
-`9b5c048db3b8a54a7b221fec2cb24bb7adf0b9df` has no `/api/v1/me` route and its
-compatibility/archive responses likewise omit tenant identity. These are pinned
-source observations, not runtime admission receipts.
+Bind only a well-formed, unmodified tenant UUID from `/me`; token hints, manual
+tenant selection and the first event cannot establish this binding. Application
+envelopes must have exactly that top-level `tenant_id` and the server-resolved
+archive schema on both live delivery and replay. Validate tenant attribution
+before legacy normalization: missing/null/foreign top-level tenants never
+dispatch or advance the cursor, even with matching `metadata.tenant_id`.
+A `/me` error or absent/malformed tenant leaves `tenant-context-unavailable`, no stream and no attributed delivery. The activity
+inspector explains that verified tenant context could not be loaded and suggests
+signing in again or reconnecting.
 
-The required producer extension is an authenticated `GET /api/v1/me` response
-with a non-null UUID `tenant_id` from the verified request principal, equal to
-the tenant used by SSE `ValidatedBearerIdentity` for OIDC and PAT credentials,
-in a versioned, pinned response contract with shared fixtures. A future consumer
-must resolve and bind that context before SSE and fence it by endpoint/token
-changes. Neither the first event's attribution, an unverified token claim,
-manual tenant selection nor an admin user inventory establishes this binding.
-Current rejection leaves local-only workflows and existing hosted checks intact;
-no sign-in behavior is added. Attributed external live/replay fixtures assert
-zero delivery, no cursor, no stream/retry, and a persistent explanatory status.
+Every connection attempt requires a completed binding, including later
+`EventsClient.subscribe()` calls and reconnects. Concurrent subscribers share a
+pending lookup; pending, failed or null bindings reject all events and cannot
+advance cursors. Fetch `/me` again before each later attempt; retain
+`Last-Event-ID` only while the verified tenant is unchanged. Token, endpoint,
+archive and identity changes fence out pending lookups/events, replace the stream and clear its cursor; no binding
+is cached across sign-in identities. The `tenant_context_available: true` path
+keeps its existing compatibility admission and skips `/me` binding. Compatibility still rejects hosted false/missing
+capabilities or contradictory hosted deployment metadata before `/me` admission.
+Local-only workflows remain available; this change adds no sign-in flow.
+
+Round-3 regression corrections (audit pass 2): after successful hosted or `/me`
+binding, `resync_required` and `events.lagged` may omit tenant/archive attribution
+as emitted by Fortemi `2b854266`. Conflicting tenant or archive scope still
+rejects the control and its cursor; pending or failed binding rejects controls
+and application events alike. Canonical top-level tenant checks for application
+data remain strict. Tests exercise actual `EventsClient` dispatch on live/replay
+and the shared service's recovery callbacks for both session kinds.
+
+Anonymous local admission with `required: false` never calls `/me`, including
+with an optional stored bearer and no tenant hint. A bearer or explicit archive
+selection resolves the server archive and filters live/replay events and cursors
+by that archive, restoring `6c2c8c9`. Credential-free default selection retains
+the baseline unscoped stream; named anonymous selections remain archive-filtered.
+Tests cover optional-bearer default `public` and configured default archives,
+canonical and legacy attribution, and foreign-archive rejection without cursor
+advancement on live delivery and replay.
+
+`websocket-archive-context.test.ts` covers bind success (OIDC/PAT and conflicting
+JWT hints), lookup failures, missing/malformed IDs, missing/foreign envelopes,
+replay, reconnect revalidation/failure, tenant changes, identity changes and
+late responses. `events.test.ts` covers subscriptions during pending binding,
+after failed rebinding, and missing/null canonical tenants with misleading legacy
+metadata on live/replay. `realtime-auth-status.spec.ts` uses authenticated
+principals for binding success, the reserved nil community tenant, anonymous
+`/me` 401 in binding-required modes, and anonymous tenantless live/replay without
+`/me` binding on desktop/mobile. These are mocked consumer checks and pinned source evidence, not live authorization,
+hosted tenant-isolation or portable-data qualification.
