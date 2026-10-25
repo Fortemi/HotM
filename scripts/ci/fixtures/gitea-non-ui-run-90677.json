@@ -1,0 +1,11 @@
+{
+  "fixturePurpose": "Observed Gitea Actions response SHAPE ONLY; this is NOT UI CI and MUST NOT authorize publication",
+  "id": 90677,
+  "path": "release-mirror-verify.yml@refs/heads/main",
+  "event": "schedule",
+  "head_branch": "main",
+  "head_sha": "5289d5926e233e9fb71870a70bfd46bf006547d8",
+  "status": "completed",
+  "conclusion": "success",
+  "html_url": "https://git.integrolabs.net/Fortemi/HotM/actions/runs/90677"
+}

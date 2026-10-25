@@ -31,6 +31,13 @@ on:
       - 'scripts/verify-hux-traceability.sh'
       - '.gitea/workflows/ui-ci.yml'
       - '.gitea/workflows/publish-hotm-ui-image.yml'
+      - '.gitea/workflows/publish-hotm-ui-availability.yml'
+      - 'scripts/ci/*ui-availability*'
+      - 'scripts/ci/fixtures/gitea-non-ui-run-90677.json'
+      - 'scripts/ci/test-ui-runtime-config.mjs'
+      - 'tools/ci/verify-ui-availability-tag.sh'
+      - 'tools/release/cut-ui-availability-tag.sh'
+      - 'docker/ui/**'
   create:
     tags: ['v*']
   pull_request:
@@ -50,6 +57,13 @@ on:
       - 'scripts/verify-hux-traceability.sh'
       - '.gitea/workflows/ui-ci.yml'
       - '.gitea/workflows/publish-hotm-ui-image.yml'
+      - '.gitea/workflows/publish-hotm-ui-availability.yml'
+      - 'scripts/ci/*ui-availability*'
+      - 'scripts/ci/fixtures/gitea-non-ui-run-90677.json'
+      - 'scripts/ci/test-ui-runtime-config.mjs'
+      - 'tools/ci/verify-ui-availability-tag.sh'
+      - 'tools/release/cut-ui-availability-tag.sh'
+      - 'docker/ui/**'
   workflow_dispatch:
     inputs:
       live_asset_receipt:
@@ -108,6 +122,8 @@ jobs:
         run: |
           node scripts/ci/verify-container-release-policy.mjs
           node --test scripts/ci/test-verify-container-release-policy.mjs
+          node scripts/ci/verify-ui-availability-policy.mjs
+          node --test scripts/ci/test-verify-ui-availability-policy.mjs scripts/ci/test-ui-runtime-config.mjs
 
       - name: Type check
         working-directory: ui

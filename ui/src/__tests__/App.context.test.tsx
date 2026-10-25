@@ -22,9 +22,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); window.history.replaceState({}, '', '/'); });
 describe.each(['/', '/mobile'])('application context on %s', path => {
-  it.each(['token', 'memory', 'tenant', 'storage-token', 'storage-memory', 'storage-clear', 'logout'])('discards old component state on %s', change => {
+  it.each(['token', 'memory', 'tenant', 'storage-token', 'storage-memory', 'storage-clear', 'logout'])('discards old component state on %s', async change => {
     window.history.replaceState({}, '', path);
     render(<App />);
+    await screen.findByTestId('context-view');
     const previous = pending.setters[pending.setters.length - 1]!;
     act(() => previous('previous context note'));
     act(() => {
@@ -43,9 +44,10 @@ describe.each(['/', '/mobile'])('application context on %s', path => {
     act(() => previous('late previous context response'));
     expect(screen.getByTestId('context-view')).not.toHaveTextContent('late previous context response');
   });
-  it('keeps current component state on no-op token selection', () => {
+  it('keeps current component state on no-op token selection', async () => {
     window.history.replaceState({}, '', path);
     render(<App />);
+    await screen.findByTestId('context-view');
     act(() => pending.setters[pending.setters.length - 1]!('current note'));
     act(() => setApiBearerToken('session-a'));
     expect(screen.getByTestId('context-view')).toHaveTextContent('current note');

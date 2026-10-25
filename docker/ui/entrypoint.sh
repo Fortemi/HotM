@@ -1,16 +1,26 @@
 #!/bin/sh
-# Inject runtime environment into env-config.js before nginx starts.
-# window.__RUNTIME_CONFIG__ is read by ui/src/lib/runtime-config.ts.
-# This runs as part of /docker-entrypoint.d/ on nginx:alpine startup.
-
-set -e
-
-ENV_CONFIG="/usr/share/nginx/html/env-config.js"
-
-cat > "$ENV_CONFIG" << EOF
-window.__RUNTIME_CONFIG__ = {
-  "VITE_API_BASE_URL": "${VITE_API_BASE_URL:-http://localhost:3000}"
-};
-EOF
-
-echo "env-config.js written (VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost:3000})"
+# Inject only public runtime settings; quote every value as a JSON string.
+set -eu
+VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost:3000}
+VITE_UI_MODE=${VITE_UI_MODE:-full}
+case "$VITE_UI_MODE" in full|static) ;; *) echo 'Invalid UI mode' >&2; exit 1 ;; esac
+export VITE_API_BASE_URL VITE_UI_MODE
+ENV_CONFIG="/tmp/hotm-ui/env-config.js"
+mkdir -p /tmp/hotm-ui
+LC_ALL=C awk '
+function quote(value, result, i, c) {
+  result = "\""
+  for (i = 1; i <= length(value); i++) {
+    c = substr(value, i, 1)
+    if (c == "\\") result = result "\\\\"
+    else if (c == "\"") result = result "\\\""
+    else if (c in controls) result = result controls[c]
+    else result = result c
+  }
+  return result "\""
+}
+BEGIN {
+  for (i = 1; i < 32; i++) controls[sprintf("%c", i)] = sprintf("\\u%04x", i)
+  printf "window.__RUNTIME_CONFIG__ = {\"VITE_API_BASE_URL\":%s,\"VITE_UI_MODE\":%s};\n", quote(ENVIRON["VITE_API_BASE_URL"]), quote(ENVIRON["VITE_UI_MODE"])
+}' > "$ENV_CONFIG"
+echo 'Public UI runtime settings written'

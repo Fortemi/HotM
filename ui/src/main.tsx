@@ -2,20 +2,23 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
-import { isTauri, loadAppConfig, initTauriFetch } from "@/lib/tauri";
-import { api, reinitializeApi } from "@/api";
-import { reinitializeCompatApi } from "@/api/compat";
+import { isStaticUiMode } from "@/lib/runtime-config";
 
 async function bootstrap() {
-  if (isTauri()) {
-    await loadAppConfig();
-    await initTauriFetch();
-    reinitializeApi();
-    reinitializeCompatApi();
+  const staticUi = isStaticUiMode();
+  if (!staticUi) {
+    const { isTauri, loadAppConfig, initTauriFetch } = await import('@/lib/tauri');
+    const apiModule = await import('@/api');
+    if (isTauri()) {
+      await loadAppConfig();
+      await initTauriFetch();
+      apiModule.reinitializeApi();
+      const { reinitializeCompatApi } = await import('@/api/compat');
+      reinitializeCompatApi();
+    }
+    // Full mode retains its compatibility admission and local startup behavior.
+    void apiModule.api.compatibilityGate.preflight().catch(() => undefined);
   }
-
-  // Resolve compatibility early, but never prevent local/read-only UI startup.
-  void api.compatibilityGate.preflight().catch(() => undefined);
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

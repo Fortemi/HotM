@@ -1,31 +1,14 @@
-import { Fragment, useSyncExternalStore } from 'react';
-import { getDataContextRevision, subscribeDataContextChanges } from './api/data-context';
-import { HallOfMind } from './components/HallOfMind';
-import { MobileReadView } from './components/mobile/MobileReadView';
-import { MediaPlayerProvider, PersistentPlayerOverlay } from './components/player';
-// import { TestSidebar } from './components/TestSidebar';
-import './index.css';
-import './sidebar-layout.css';
+import { lazy, Suspense } from 'react';
+import { isStaticUiMode } from './lib/runtime-config';
+import { StaticShell } from './components/StaticShell';
 
-function App() {
-  const contextRevision = useSyncExternalStore(
-    subscribeDataContextChanges, getDataContextRevision, getDataContextRevision,
-  );
-  // Uncomment to test sidebar: return <TestSidebar />;
-  const isMobilePath =
-    typeof window !== 'undefined' &&
-    window.location.pathname.replace(/\/+$/, '').endsWith('/mobile');
+// Keep backend singletons out of the public, disconnected UI module graph.
+const FullApp = lazy(() => import('./FullApp'));
 
-  return (
-    <Fragment key={contextRevision}>
-      {isMobilePath ? <MobileReadView /> : (
-        <MediaPlayerProvider>
-          <HallOfMind />
-          <PersistentPlayerOverlay />
-        </MediaPlayerProvider>
-      )}
-    </Fragment>
+export default function App() {
+  return isStaticUiMode() ? <StaticShell /> : (
+    <Suspense fallback={<p role="status">Opening workspace…</p>}>
+      <FullApp />
+    </Suspense>
   );
 }
-
-export default App;

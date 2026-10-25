@@ -1,0 +1,257 @@
+# Explicit signed UI-only availability release. No branch or ordinary v* trigger.
+name: Publish HotM UI Availability
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile_version:
+        description: 'UI availability profile CalVer (for example 2026.10.1); independent of desktop/package version'
+        required: true
+      prior_main_ci_run_id:
+        description: 'Completed successful push-to-main CI (ui-ci.yml) run ID on this exact source'
+        required: true
+      source_sha:
+        description: 'Exact 40-character current-main commit, also embedded in the signed UI tag'
+        required: true
+
+concurrency:
+  group: hotm-ui-availability-publication
+  cancel-in-progress: false
+
+jobs:
+  verify-release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/ui-availability-') && github.repository == 'Fortemi/HotM' && vars.HOTM_UI_AVAILABILITY_ACTOR != '' && github.actor == vars.HOTM_UI_AVAILABILITY_ACTOR
+    outputs:
+      source_sha: ${{ steps.release.outputs.source_sha }}
+      version: ${{ steps.release.outputs.version }}
+      ui_version: ${{ steps.release.outputs.ui_version }}
+      image_tag: ${{ steps.release.outputs.image_tag }}
+      main_ci_run_id: ${{ inputs.prior_main_ci_run_id }}
+    steps:
+      - name: Verify exact source and release-key-signed UI tag
+        id: release
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ github.token }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
+          PROFILE_VERSION_INPUT: ${{ inputs.profile_version }}
+          MAIN_CI_RUN_ID: ${{ inputs.prior_main_ci_run_id }}
+          RELEASE_ACTOR: ${{ github.actor }}
+          ALLOWED_ACTOR: ${{ vars.HOTM_UI_AVAILABILITY_ACTOR }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MAIN_CI_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ -n "$ALLOWED_ACTOR" && "$RELEASE_ACTOR" == "$ALLOWED_ACTOR" ]]
+          [[ "$GITHUB_REPOSITORY" == 'Fortemi/HotM' ]]
+          [[ "$GITHUB_SERVER_URL" == 'https://git.integrolabs.net' ]]
+          [[ "$GITHUB_REF" =~ ^refs/tags/ui-availability-[0-9]{4}\.([1-9]|1[0-2])\.([0-9]|[1-9][0-9]*)-[0-9a-f]{40}$ ]]
+          TAG="${GITHUB_REF#refs/tags/}"
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          export -n REPO_TOKEN
+          AUTH="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH}" git fetch --no-tags --depth=1 origin \
+            'refs/heads/main:refs/remotes/origin/main' "${GITHUB_REF}:${GITHUB_REF}"
+          unset AUTH
+          [[ "$(git cat-file -t "$TAG")" == tag ]]
+          SOURCE_SHA="$(git rev-parse "${TAG}^{commit}")"
+          [[ "$SOURCE_SHA" == "$SOURCE_SHA_INPUT" ]]
+          [[ "$SOURCE_SHA" == "$(git rev-parse refs/remotes/origin/main)" ]]
+          git checkout --detach "$SOURCE_SHA"
+          VERSION="$PROFILE_VERSION_INPUT"
+          UI_VERSION="$(jq -er '.version' ui/package.json)"
+          [[ "$VERSION" =~ ^[0-9]{4}\.([1-9]|1[0-2])\.([0-9]|[1-9][0-9]*)$ ]]
+          [[ "$TAG" == "ui-availability-${VERSION}-${SOURCE_SHA}" ]]
+          [[ "$(jq -er '.version' ui/package-lock.json)" == "$UI_VERSION" ]]
+          [[ "$(jq -er '.packages[""].version' ui/package-lock.json)" == "$UI_VERSION" ]]
+          tools/ci/verify-ui-availability-tag.sh "$TAG" "$SOURCE_SHA" "$VERSION"
+          curl -q --fail --silent --show-error --proto '=https' --noproxy '*' \
+            --connect-timeout 10 --max-time 30 --max-filesize 65536 \
+            --header @/dev/fd/3 \
+            --output prior-main-ci.json \
+            "https://git.integrolabs.net/api/v1/repos/Fortemi/HotM/actions/runs/${MAIN_CI_RUN_ID}" \
+            3<<< "Authorization: token ${REPO_TOKEN}"
+          unset REPO_TOKEN
+          node scripts/ci/verify-ui-availability-policy.mjs --ci-admission prior-main-ci.json "$SOURCE_SHA" "$MAIN_CI_RUN_ID"
+          node scripts/ci/verify-ui-availability-policy.mjs
+          printf 'source_sha=%s\nversion=%s\nui_version=%s\nimage_tag=%s\n' "$SOURCE_SHA" "$VERSION" "$UI_VERSION" "$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Preserve actual prior-main CI response
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        with:
+          name: hotm-ui-availability-main-ci-admission
+          path: prior-main-ci.json
+          if-no-files-found: error
+
+  ui-quality-gate:
+    needs: verify-release
+    runs-on: node-20
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the verified exact source
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          export -n REPO_TOKEN
+          AUTH="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH}" git fetch --no-tags --depth=1 origin "$SOURCE_SHA"
+          unset AUTH REPO_TOKEN
+          git checkout --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+      - name: Enforce unchanged ordinary publication policy and UI availability policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/ci/verify-container-release-policy.mjs
+          node --test scripts/ci/test-verify-container-release-policy.mjs
+          node scripts/ci/verify-ui-availability-policy.mjs
+          node --test scripts/ci/test-verify-ui-availability-policy.mjs scripts/ci/test-ui-runtime-config.mjs
+      - name: Clean UI dependency install
+        working-directory: ui
+        run: npm ci
+      - name: UI typecheck, coverage, realtime, audit and build
+        working-directory: ui
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
+          npm run test:realtime
+          node --test ../scripts/ci/test-npm-audit-gate.mjs
+          node ../scripts/ci/npm-audit-gate.mjs --audit-level high
+          npm run build
+      - name: Mocked browser qualification without a backend
+        working-directory: ui
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright install chromium --with-deps
+          node --test scripts/write-mocked-playwright-ci-receipt.node-test.cjs
+          export HOTM_E2E_PORT="$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')"
+          mkdir -p test-results/mocked-ci
+          node scripts/write-mocked-playwright-ci-receipt.cjs --prepare test-results/mocked-ci/receipt.json
+          status=0
+          npx playwright test --config scripts/playwright-mocked-ci.config.cjs || status=$?
+          node scripts/write-mocked-playwright-ci-receipt.cjs --finalize test-results/mocked-ci/receipt.json "$status"
+          node scripts/write-mocked-playwright-ci-receipt.cjs --verify test-results/mocked-ci/receipt.json
+          exit "$status"
+      - name: Preserve browser qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        with:
+          name: hotm-ui-availability-browser
+          path: ui/test-results/mocked-ci/
+          if-no-files-found: error
+
+  publish-ui:
+    needs: [verify-release, ui-quality-gate]
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/ui-availability-') && needs.verify-release.result == 'success' && needs.ui-quality-gate.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout qualified source and reject a stale main
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          export -n REPO_TOKEN
+          AUTH="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH}" git fetch --no-tags --depth=1 origin 'refs/heads/main:refs/remotes/origin/main'
+          unset AUTH REPO_TOKEN
+          [[ "$(git rev-parse refs/remotes/origin/main)" == "$SOURCE_SHA" ]]
+          git checkout --detach "$SOURCE_SHA"
+      - name: Require a provisioned multiarch builder
+        shell: bash
+        env:
+          BUILDER: ${{ vars.HOTM_UI_MULTIARCH_BUILDER }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILDER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]]
+          docker buildx inspect "$BUILDER" --bootstrap > builder-capabilities.txt
+          # RUN steps use BUILDPLATFORM; target runtime stages contain COPY only.
+          # A qualified native amd64 OR arm64 worker can assemble both indexes.
+          grep -Eq 'Platforms:.*linux/(amd64|arm64)([/, *]|$)' builder-capabilities.txt
+      - name: Fetch registry tokens using the existing custody route
+        shell: bash
+        env:
+          VAULT_ADDR: ${{ vars.VAULT_ADDR }}
+          VAULT_CI_ROLE_ID: ${{ secrets.VAULT_CI_ROLE_ID }}
+          VAULT_CI_SECRET_ID: ${{ secrets.VAULT_CI_SECRET_ID }}
+          GH_PUBLISH_TOKEN_VAULT_PATH: ${{ vars.GH_PUBLISH_TOKEN_VAULT_PATH }}
+          GH_PUBLISH_TOKEN_VAULT_FIELD: ${{ vars.GH_PUBLISH_TOKEN_VAULT_FIELD }}
+          BUILD_REPO_TOKEN_VAULT_PATH: ${{ vars.BUILD_REPO_TOKEN_VAULT_PATH }}
+          BUILD_REPO_TOKEN_VAULT_FIELD: ${{ vars.BUILD_REPO_TOKEN_VAULT_FIELD }}
+        run: ci/vault-fetch.sh --spec ci/vault-fetch.registry.spec
+      - name: Publish only the qualified UI image and verify both registries
+        shell: bash
+        env:
+          BUILDER: ${{ vars.HOTM_UI_MULTIARCH_BUILDER }}
+          SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          UI_VERSION: ${{ needs.verify-release.outputs.ui_version }}
+          IMAGE_TAG: ${{ needs.verify-release.outputs.image_tag }}
+          REGISTRY_ACTOR: ${{ github.actor }}
+          MAIN_CI_RUN_ID: ${{ needs.verify-release.outputs.main_ci_run_id }}
+        run: |
+          set -euo pipefail
+          export BUILDX_CONFIG="${DOCKER_CONFIG:-${HOME}/.docker}/buildx"
+          export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/dev/shm}/hotm-ui-registry.XXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s\n' "${GH_PUBLISH_TOKEN:?}" | docker login ghcr.io -u fortemi --password-stdin
+          printf '%s\n' "${BUILD_REPO_TOKEN:?}" | docker login git.integrolabs.net -u "$REGISTRY_ACTOR" --password-stdin
+          unset GH_PUBLISH_TOKEN BUILD_REPO_TOKEN
+          GHCR="ghcr.io/fortemi/hotm-ui:${IMAGE_TAG}"
+          GITEA="git.integrolabs.net/fortemi/hotm-ui:${IMAGE_TAG}"
+          # A failed inspection is not evidence of absence. Accept only a
+          # registry's explicit not-found response; auth/network errors fail.
+          for image in "$GHCR" "$GITEA"; do
+            if docker buildx imagetools inspect "$image" > existing-image.txt 2> missing-image.txt; then
+              echo 'Refusing to overwrite an existing UI availability image' >&2; exit 1
+            fi
+            grep -Eiq 'manifest unknown|name unknown' missing-image.txt
+          done
+          docker buildx build --builder "$BUILDER" \
+            --platform linux/amd64,linux/arm64 --file docker/ui/Dockerfile \
+            --build-arg "GIT_SHA=${SOURCE_SHA}" --build-arg "VERSION=${VERSION}" \
+            --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --tag "$GHCR" --tag "$GITEA" --metadata-file ui-image-metadata.json --push .
+          DIGEST="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' ui-image-metadata.json)"
+          for entry in "ghcr $GHCR" "gitea $GITEA"; do
+            read -r registry image <<< "$entry"
+            docker buildx imagetools inspect "$image" --raw > "${registry}-index.json"
+            jq -e '[.manifests[] | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")) | .platform.architecture] | sort == ["amd64","arm64"]' "${registry}-index.json"
+            jq -e 'all(.manifests[] | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")); .digest | test("^sha256:[0-9a-f]{64}$"))' "${registry}-index.json"
+            docker buildx imagetools inspect "$image" > "${registry}-descriptor.txt"
+            OBSERVED_DIGEST="$(sed -n 's/^Digest:[[:space:]]*//p' "${registry}-descriptor.txt")"
+            [[ "$OBSERVED_DIGEST" == "$DIGEST" ]]
+          done
+          jq -n --arg commit "$SOURCE_SHA" --arg version "$VERSION" --arg tag "$GITHUB_REF_NAME" \
+            --arg mainCiRunId "$MAIN_CI_RUN_ID" --arg uiVersion "$UI_VERSION" --arg runId "$GITHUB_RUN_ID" --arg actor "$REGISTRY_ACTOR" --arg digest "$DIGEST" \
+            --arg ghcr "$GHCR" --arg gitea "$GITEA" --slurpfile index ghcr-index.json \
+            '{schemaVersion:"hotm.ui-availability-publication.v1",profile:"ui-availability",commit:$commit,version:$version,uiSourceVersion:$uiVersion,priorMainCiRunId:$mainCiRunId,releaseTag:$tag,runId:$runId,actor:$actor,ui:{tags:[$ghcr,$gitea],digest:$digest,platforms:[$index[0].manifests[] | select(.platform.os=="linux" and (.platform.architecture=="amd64" or .platform.architecture=="arm64")) | {os:.platform.os,architecture:.platform.architecture,digest:.digest}]},qualification:"UI CI and image build only; backend/native desktop/runtime acceptance is separate"}' > hotm-ui-availability-receipt.json
+      - name: Preserve publication receipt and platform descriptors
+        if: always()
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        with:
+          name: hotm-ui-availability-publication
+          path: |
+            hotm-ui-availability-receipt.json
+            ui-image-metadata.json
+            ghcr-index.json
+            gitea-index.json
+            ghcr-descriptor.txt
+            gitea-descriptor.txt
+            builder-capabilities.txt
+          if-no-files-found: error

@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { availabilityIdentity, checkAvailabilityWorkflow, checkTagVerifier, checkCiAdmission, checkTagCutTool, checkUiDockerfile } from './verify-ui-availability-policy.mjs';
+
+const source = 'a'.repeat(40);
+const release = { source, version: '2026.10.1', ref: `refs/tags/ui-availability-2026.10.1-${source}`,
+  actor: 'release-operator', allowedActor: 'release-operator', repository: 'Fortemi/HotM', server: 'https://git.integrolabs.net' };
+const workflow = readFileSync(new URL('../../.gitea/workflows/publish-hotm-ui-availability.yml', import.meta.url), 'utf8');
+
+test('availability identity binds the signed release namespace, CalVer and full source SHA', () => {
+  assert.equal(availabilityIdentity(release).imageTag, release.ref.slice('refs/tags/'.length));
+});
+for (const [name, override] of [
+  ['ordinary branch', { ref: 'refs/heads/main' }],
+  ['ordinary stable tag', { ref: 'refs/tags/v2026.9.6' }],
+  ['tag from a different source', { ref: `refs/tags/ui-availability-2026.10.1-${'b'.repeat(40)}` }],
+  ['abbreviated source', { source: source.slice(0, 12) }],
+  ['invalid month', { version: '2026.13.0' }],
+  ['leading-zero patch', { version: '2026.9.06' }],
+  ['unconfigured actor', { allowedActor: '' }],
+  ['different actor', { actor: 'other-user' }],
+  ['mirror repository', { repository: 'other/HotM' }],
+  ['mirror server', { server: 'https://github.com' }],
+]) test(`reject ${name}`, () => assert.throws(() => availabilityIdentity({ ...release, ...override })));
+
+test('actual availability workflow retains all publication controls', () => assert.equal(checkAvailabilityWorkflow(workflow), true));
+for (const [name, oldText, replacement] of [
+  ['branch trigger', '  workflow_dispatch:', '  push:\n    branches: [main]\n  workflow_dispatch:'],
+  ['unsigned release', 'tools/ci/verify-ui-availability-tag.sh "$TAG" "$SOURCE_SHA" "$VERSION"', ':'],
+  ['publish without UI CI', 'needs: [verify-release, ui-quality-gate]', 'needs: verify-release'],
+  ['single-architecture build', '--platform linux/amd64,linux/arm64', '--platform linux/amd64'],
+  ['stale main at publish', '[[ "$(git rev-parse refs/remotes/origin/main)" == "$SOURCE_SHA" ]]', ':'],
+  ['mutable alias', '--tag "$GHCR" --tag "$GITEA"', '--tag hotm-ui:latest --tag "$GHCR" --tag "$GITEA"'],
+  ['bundle publication', '--file docker/ui/Dockerfile', '--file docker/bundle/Dockerfile'],
+  ['ignored gate failure', '  ui-quality-gate:\n', '  ui-quality-gate:\n    continue-on-error: true\n'],
+  ['removed ordinary policy', 'node scripts/ci/verify-container-release-policy.mjs', ':'],
+]) test(`workflow rejects ${name}`, () => {
+  assert.ok(workflow.includes(oldText), `missing mutation target: ${oldText}`);
+  assert.throws(() => checkAvailabilityWorkflow(workflow.replace(oldText, replacement)));
+});
+
+const tagVerifier = readFileSync(new URL('../../tools/ci/verify-ui-availability-tag.sh', import.meta.url), 'utf8');
+test('actual verifier requires the release authority and exact annotated tag/head/main', () => assert.equal(checkTagVerifier(tagVerifier), true));
+for (const [name, oldText, replacement] of [
+  ['wrong release key', '9292EFCBB0EA41BECEEFDAFA9C1B8CE0E0E09C33', '0'.repeat(40)],
+  ['missing tag namespace', '[[ "$TAG" == "ui-availability-${PROFILE_VERSION}-${SOURCE_SHA}" ]]', ':'],
+  ['wrong head allowed', '[[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]', ':'],
+  ['stale main allowed', '[[ "$(git rev-parse refs/remotes/origin/main)" == "$SOURCE_SHA" ]]', ':'],
+]) test(`tag verifier rejects ${name}`, () => {
+  assert.ok(tagVerifier.includes(oldText));
+  assert.throws(() => checkTagVerifier(tagVerifier.replace(oldText, replacement)));
+});
+// Synthetic positive fixture only. Run 123 and source aaaa are not CI evidence.
+const ciAdmission = { id: 123, path: 'ui-ci.yml@refs/heads/main', event: 'push',
+  head_branch: 'main', head_sha: source, status: 'completed', conclusion: 'success',
+  html_url: 'https://git.integrolabs.net/Fortemi/HotM/actions/runs/123' };
+test('exact-source synthetic successful UI CI response shape is accepted', () => assert.equal(checkCiAdmission(ciAdmission, source, 123), true));
+for (const [name, override] of [
+  ['missing CI status', { status: undefined }],
+  ['red CI', { conclusion: 'failure' }],
+  ['wrong CI source', { head_sha: 'b'.repeat(40) }],
+  ['branch CI from develop', { head_branch: 'develop' }],
+  ['uncompleted CI', { status: 'running' }],
+  ['different run ID', { id: 124 }],
+  ['tag event instead of main CI', { event: 'create' }],
+  ['mirror server response URL', { html_url: 'https://github.com/Fortemi/HotM/actions/runs/123' }],
+]) test(`CI admission rejects ${name}`, () => assert.throws(() => checkCiAdmission({ ...ciAdmission, ...override }, source, 123)));
+const observedNonUi = JSON.parse(readFileSync(new URL('./fixtures/gitea-non-ui-run-90677.json', import.meta.url), 'utf8'));
+test('observed successful release-mirror run 90677 must not authorize UI release', () => {
+  assert.throws(() => checkCiAdmission(observedNonUi, observedNonUi.head_sha, 90677), /UI CI workflow/);
+});
+test('observed schedule event still cannot qualify after changing only its workflow path', () => {
+  assert.throws(() => checkCiAdmission({ ...observedNonUi, path: 'ui-ci.yml@refs/heads/main' }, observedNonUi.head_sha, 90677), /push-to-main CI/);
+});
+
+const tagCutTool = readFileSync(new URL('../../tools/release/cut-ui-availability-tag.sh', import.meta.url), 'utf8');
+test('tag cutter enforces CI admission before release signing', () => assert.equal(checkTagCutTool(tagCutTool), true));
+test('tag cutter without CI guard is rejected', () => {
+  const control = 'node scripts/ci/verify-ui-availability-policy.mjs --ci-admission "$CI_RECEIPT" "$SOURCE_SHA" "$CI_RUN_ID"';
+  assert.ok(tagCutTool.includes(control));
+  assert.throws(() => checkTagCutTool(tagCutTool.replace(control, ':')));
+});
+
+const uiDockerfile = readFileSync(new URL('../../docker/ui/Dockerfile', import.meta.url), 'utf8');
+test('static UI image builds assets on BUILDPLATFORM without target-platform runtime RUN', () => assert.equal(checkUiDockerfile(uiDockerfile), true));
+test('target-platform Node build cannot silently replace BUILDPLATFORM', () => {
+  assert.throws(() => checkUiDockerfile(uiDockerfile.replace('FROM --platform=$BUILDPLATFORM node:', 'FROM node:')));
+});
+test('target-platform runtime shell execution is rejected', () => {
+  assert.throws(() => checkUiDockerfile(uiDockerfile + '\nRUN chmod +x /docker-entrypoint.d/40-env-config.sh\n'));
+});
+test('CI credential in a curl argument is rejected', () => {
+  assert.throws(() => checkAvailabilityWorkflow(workflow.replace('--header @/dev/fd/3', '--header "Authorization: token value"')));
+});

@@ -9,6 +9,10 @@ export function getRuntimeConfig(key: string): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+export function isStaticUiMode(): boolean {
+  return getRuntimeConfig('VITE_UI_MODE') === 'static';
+}
+
 function isLoopbackHost(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
   return normalized === 'localhost'

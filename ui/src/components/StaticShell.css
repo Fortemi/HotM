@@ -1,0 +1,34 @@
+.static-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  background: #0b1220;
+  color: #eef4ff;
+}
+
+.static-shell__panel {
+  width: min(38rem, 100%);
+  padding: 3rem;
+  border: 1px solid #344766;
+  border-radius: 1rem;
+  background: #121d31;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 25%);
+}
+
+.static-shell__app { width: min(72rem, 100%); }
+.static-shell__header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.static-shell__header h1 { margin: .25rem 0 0; }
+.static-shell__connection { border: 1px solid #b78b46; border-radius: 999px; padding: .4rem .75rem; color: #ffd38a; }
+.static-shell__body { display: grid; grid-template-columns: 12rem 1fr; gap: 1rem; }
+.static-shell__nav { display: grid; align-content: start; gap: .5rem; }
+.static-shell__nav button { text-align: left; }
+.static-shell__nav button.is-active { background: #28466e; }
+.static-shell__content { min-height: 20rem; padding: 2rem; border: 1px solid #344766; border-radius: .75rem; background: #121d31; }
+
+.static-shell__eyebrow { color: #8eb8ff; letter-spacing: .08em; text-transform: uppercase; }
+.static-shell__status { font-size: 1.15rem; line-height: 1.6; }
+.static-shell__notice, .static-shell__details { color: #b8c6dc; line-height: 1.5; }
+.static-shell button { padding: .7rem 1rem; border: 1px solid #7197d4; border-radius: .5rem; background: transparent; color: inherit; cursor: pointer; }
+
+@media (max-width: 640px) { .static-shell { padding: 1rem; } .static-shell__body { grid-template-columns: 1fr; } .static-shell__header { align-items: flex-start; flex-direction: column; } }

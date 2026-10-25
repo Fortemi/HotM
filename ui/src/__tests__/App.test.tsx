@@ -28,29 +28,33 @@ describe('App', () => {
   });
 
   describe('Rendering', () => {
-    it('should render without crashing', () => {
+    it('should render without crashing', async () => {
       setPath('/');
       render(<App />);
+      await screen.findByTestId(window.location.pathname === '/mobile' ? 'mobile-read-view' : 'hall-of-mind');
 
       expect(screen.getByTestId('hall-of-mind')).toBeInTheDocument();
     });
 
-    it('should render HallOfMind component', () => {
+    it('should render HallOfMind component', async () => {
       setPath('/');
       render(<App />);
+      await screen.findByTestId(window.location.pathname === '/mobile' ? 'mobile-read-view' : 'hall-of-mind');
 
       expect(screen.getByText('HallOfMind Component')).toBeInTheDocument();
     });
 
-    it('should not render TestSidebar by default', () => {
+    it('should not render TestSidebar by default', async () => {
       setPath('/');
       render(<App />);
+      await screen.findByTestId(window.location.pathname === '/mobile' ? 'mobile-read-view' : 'hall-of-mind');
 
       expect(screen.queryByTestId('test-sidebar')).not.toBeInTheDocument();
     });
-    it('should render mobile read view on /mobile path', () => {
+    it('should render mobile read view on /mobile path', async () => {
       setPath('/mobile');
       render(<App />);
+      await screen.findByTestId(window.location.pathname === '/mobile' ? 'mobile-read-view' : 'hall-of-mind');
 
       expect(screen.getByTestId('mobile-read-view')).toBeInTheDocument();
       expect(screen.queryByTestId('hall-of-mind')).not.toBeInTheDocument();
@@ -58,31 +62,34 @@ describe('App', () => {
   });
 
   describe('Component Structure', () => {
-    it('should render a single root component', () => {
+    it('should render a single root component', async () => {
       setPath('/');
       const { container } = render(<App />);
+      await screen.findByTestId('hall-of-mind');
 
       expect(container.firstChild).toBe(screen.getByTestId('hall-of-mind'));
     });
 
-    it('should have proper component hierarchy', () => {
+    it('should have proper component hierarchy', async () => {
       setPath('/');
       const { container } = render(<App />);
+      await screen.findByTestId('hall-of-mind');
 
       expect(container.children).toHaveLength(1);
     });
   });
 
   describe('Integration', () => {
-    it('should pass props to HallOfMind if needed', () => {
+    it('should pass props to HallOfMind if needed', async () => {
       setPath('/');
       render(<App />);
+      await screen.findByTestId(window.location.pathname === '/mobile' ? 'mobile-read-view' : 'hall-of-mind');
 
       // HallOfMind should be rendered
       expect(screen.getByTestId('hall-of-mind')).toBeInTheDocument();
     });
 
-    it('should be exportable as default export', () => {
+    it('should be exportable as default export', async () => {
       expect(App).toBeDefined();
       expect(typeof App).toBe('function');
     });

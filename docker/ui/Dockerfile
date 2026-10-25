@@ -1,7 +1,7 @@
 # HotM UI — multi-stage Docker image
 #
 # Build stage:  compiles the React SPA
-# Serve stage:  nginx:alpine serves the static dist
+# Serve stage: nginx unprivileged serves the static dist on 8080
 #
 # Runtime config: set VITE_API_BASE_URL when starting the container.
 # The entrypoint rewrites /usr/share/nginx/html/env-config.js so the
@@ -9,12 +9,12 @@
 #
 # Example:
 #   docker build --build-arg VERSION=2026.2.0 -t hotm-ui .
-#   docker run -e VITE_API_BASE_URL=http://fortemi.example.com:3000 -p 8080:80 hotm-ui
+#   docker run -e VITE_UI_MODE=static -p 8080:8080 hotm-ui
 
 # ---------------------------------------------------------------------------
 # Stage 1 — build
 # ---------------------------------------------------------------------------
-FROM node:20-bookworm-slim AS builder
+FROM --platform=$BUILDPLATFORM node:22.23.4-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS builder
 
 ARG GIT_SHA=unknown
 ARG BUILD_DATE=unknown
@@ -33,7 +33,7 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage 2 — serve
 # ---------------------------------------------------------------------------
-FROM nginx:alpine
+FROM nginx/nginx-unprivileged:stable-alpine@sha256:517607ae849a46afbd400616a783e4ead0290f52d20ccc0618ccea1a49362474 AS runtime
 
 ARG GIT_SHA=unknown
 ARG BUILD_DATE=unknown
@@ -54,7 +54,6 @@ COPY --from=builder /build/dist /usr/share/nginx/html
 COPY docker/ui/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Runtime env-config injection (runs before nginx starts)
-COPY docker/ui/entrypoint.sh /docker-entrypoint.d/40-env-config.sh
-RUN chmod +x /docker-entrypoint.d/40-env-config.sh
+COPY --chmod=755 docker/ui/entrypoint.sh /docker-entrypoint.d/40-env-config.sh
 
-EXPOSE 80
+EXPOSE 8080
