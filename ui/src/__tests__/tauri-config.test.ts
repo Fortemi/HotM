@@ -95,7 +95,7 @@ describe('Tauri Config', () => {
       const mainPath = join(__dirname, '../main.tsx');
       const main = readFileSync(mainPath, 'utf-8');
 
-      expect(main).toContain('void api.compatibilityGate.preflight().catch(() => undefined)');
+      expect(main).toContain('void apiModule.api.compatibilityGate.preflight().catch(() => undefined)');
       expect(main.indexOf('compatibilityGate.preflight()')).toBeLessThan(
         main.indexOf('ReactDOM.createRoot'),
       );
