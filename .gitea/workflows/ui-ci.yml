@@ -36,6 +36,7 @@ on:
       - 'scripts/ci/fixtures/gitea-non-ui-run-90677.json'
       - 'scripts/ci/test-ui-runtime-config.mjs'
       - 'tools/ci/verify-ui-availability-tag.sh'
+      - 'tools/ci/publish-ui-availability-client.sh'
       - 'tools/release/cut-ui-availability-tag.sh'
       - 'docker/ui/**'
   create:
@@ -62,6 +63,7 @@ on:
       - 'scripts/ci/fixtures/gitea-non-ui-run-90677.json'
       - 'scripts/ci/test-ui-runtime-config.mjs'
       - 'tools/ci/verify-ui-availability-tag.sh'
+      - 'tools/ci/publish-ui-availability-client.sh'
       - 'tools/release/cut-ui-availability-tag.sh'
       - 'docker/ui/**'
   workflow_dispatch:

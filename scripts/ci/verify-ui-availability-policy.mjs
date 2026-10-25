@@ -15,11 +15,12 @@ export function availabilityIdentity({ ref, source, version, actor, allowedActor
   return { imageTag, source, version };
 }
 
-export function checkAvailabilityWorkflow(text) {
+export function checkAvailabilityWorkflow(text, publisherText = '') {
   const header = text.split('\njobs:', 1)[0];
   assert.ok(header.includes('  workflow_dispatch:'), 'explicit release dispatch required');
   assert.ok(!/^\s+(?:push|create|pull_request|workflow_run|schedule):/m.test(header), 'automatic/branch publication forbidden');
-  assert.ok(!/--header\s+["']Authorization:|git -c ["']http\.extraHeader/.test(text), 'credential values must not be passed as process arguments');
+  assert.ok(!/--header\s+["']Authorization:|git -c ["']http\.extraHeader/.test(text + '\n' + publisherText), 'credential values must not be passed as process arguments');
+  assert.ok(!/hotm-bundle|docker\/bundle|:latest|--allow/.test(publisherText), 'publisher must preserve UI-only immutable tags');
   assert.ok(!/continue-on-error:|if: always\(\).*publish|hotm-bundle|docker\/bundle|:latest|--allow/.test(text), 'publication bypass, bundle or mutable tag forbidden');
   for (const fragment of [
     "github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/ui-availability-')",
@@ -48,6 +49,8 @@ export function checkAvailabilityWorkflow(text) {
     'https://git.integrolabs.net/api/v1/repos/Fortemi/HotM/actions/runs/${MAIN_CI_RUN_ID}',
     "needs.verify-release.result == 'success' && needs.ui-quality-gate.result == 'success'",
     'vars.HOTM_UI_MULTIARCH_BUILDER',
+    '--user --scope --expand-environment=no',
+    'tools/ci/publish-ui-availability-client.sh',
     'docker buildx inspect "$BUILDER" --bootstrap',
     '--platform linux/amd64,linux/arm64 --file docker/ui/Dockerfile',
     'Refusing to overwrite an existing UI availability image',
@@ -57,8 +60,8 @@ export function checkAvailabilityWorkflow(text) {
     '--header @/dev/fd/3',
     'hotm.ui-availability-publication.v1',
     'hotm-ui-availability-receipt.json',
-  ]) assert.ok(text.includes(fragment), `missing availability release control: ${fragment}`);
-  assert.equal((text.match(/--push\s+\./g) ?? []).length, 1, 'exactly one UI publication command required');
+  ]) assert.ok((text + '\n' + publisherText).includes(fragment), `missing availability release control: ${fragment}`);
+  assert.equal(((text + '\n' + publisherText).match(/--push\s+\./g) ?? []).length, 1, 'exactly one UI publication command required');
   for (const match of text.matchAll(/uses:\s*([^\s]+)/g)) {
     assert.match(match[1], /^actions\/upload-artifact@[0-9a-f]{40}$/, 'only pinned receipt-upload action allowed');
   }
@@ -133,7 +136,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(0);
   }
   const root = process.argv[2] ? resolve(process.argv[2]) : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-  checkAvailabilityWorkflow(readFileSync(resolve(root, '.gitea/workflows/publish-hotm-ui-availability.yml'), 'utf8'));
+  checkAvailabilityWorkflow(readFileSync(resolve(root, '.gitea/workflows/publish-hotm-ui-availability.yml'), 'utf8'),
+                            readFileSync(resolve(root, 'tools/ci/publish-ui-availability-client.sh'), 'utf8'));
   checkTagVerifier(readFileSync(resolve(root, 'tools/ci/verify-ui-availability-tag.sh'), 'utf8'));
   checkTagCutTool(readFileSync(resolve(root, 'tools/release/cut-ui-availability-tag.sh'), 'utf8'));
   checkUiDockerfile(readFileSync(resolve(root, 'docker/ui/Dockerfile'), 'utf8'));

@@ -76,7 +76,8 @@
     "remark-math": "^6.0.0",
     "sigma": "^3.0.2",
     "tailwind-merge": "^3.3.1",
-    "tus-js-client": "^4.3.1"
+    "tus-js-client": "^4.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.1",
@@ -97,7 +98,7 @@
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.3",
-    "vite": "^7.0.4",
+    "vite": "7.3.7",
     "vitest": "^4.1.11",
     "yaml": "2.9.0"
   },
@@ -105,6 +106,7 @@
     "dompurify": "^3.4.13",
     "nanoid": "3.3.18",
     "fflate": "0.8.3",
-    "postcss-selector-parser": "^7.1.6"
+    "postcss-selector-parser": "^7.1.6",
+    "undici": "6.29.1"
   }
 }

@@ -154,8 +154,12 @@ jobs:
   publish-ui:
     needs: [verify-release, ui-quality-gate]
     if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/ui-availability-') && needs.verify-release.result == 'success' && needs.ui-quality-gate.result == 'success'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    runs-on: matric-builder
+    timeout-minutes: 15
+    env:
+      BUILDX_CONFIG: /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/evidence/serve/docker-config/buildx
+      BUILDER: ${{ vars.HOTM_UI_MULTIARCH_BUILDER }}
+      SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
     steps:
       - name: Checkout qualified source and reject a stale main
         shell: bash
@@ -172,6 +176,13 @@ jobs:
           unset AUTH REPO_TOKEN
           [[ "$(git rev-parse refs/remotes/origin/main)" == "$SOURCE_SHA" ]]
           git checkout --detach "$SOURCE_SHA"
+      - name: Admit exact owned publication builder and clean source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(id -u)" == 1000 && "$(id -g)" == 1000 ]]
+          printf '%s  %s\n' '5e8f13b67aa122292f6863ef7f97996e58d40538a55749d1e0b62b48623e3c3d' '/home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py' | sha256sum --check --status
+          /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py check
       - name: Require a provisioned multiarch builder
         shell: bash
         env:
@@ -206,41 +217,18 @@ jobs:
           MAIN_CI_RUN_ID: ${{ needs.verify-release.outputs.main_ci_run_id }}
         run: |
           set -euo pipefail
-          export BUILDX_CONFIG="${DOCKER_CONFIG:-${HOME}/.docker}/buildx"
-          export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/dev/shm}/hotm-ui-registry.XXXXXX")"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s\n' "${GH_PUBLISH_TOKEN:?}" | docker login ghcr.io -u fortemi --password-stdin
-          printf '%s\n' "${BUILD_REPO_TOKEN:?}" | docker login git.integrolabs.net -u "$REGISTRY_ACTOR" --password-stdin
-          unset GH_PUBLISH_TOKEN BUILD_REPO_TOKEN
-          GHCR="ghcr.io/fortemi/hotm-ui:${IMAGE_TAG}"
-          GITEA="git.integrolabs.net/fortemi/hotm-ui:${IMAGE_TAG}"
-          # A failed inspection is not evidence of absence. Accept only a
-          # registry's explicit not-found response; auth/network errors fail.
-          for image in "$GHCR" "$GITEA"; do
-            if docker buildx imagetools inspect "$image" > existing-image.txt 2> missing-image.txt; then
-              echo 'Refusing to overwrite an existing UI availability image' >&2; exit 1
-            fi
-            grep -Eiq 'manifest unknown|name unknown' missing-image.txt
-          done
-          docker buildx build --builder "$BUILDER" \
-            --platform linux/amd64,linux/arm64 --file docker/ui/Dockerfile \
-            --build-arg "GIT_SHA=${SOURCE_SHA}" --build-arg "VERSION=${VERSION}" \
-            --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --tag "$GHCR" --tag "$GITEA" --metadata-file ui-image-metadata.json --push .
-          DIGEST="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' ui-image-metadata.json)"
-          for entry in "ghcr $GHCR" "gitea $GITEA"; do
-            read -r registry image <<< "$entry"
-            docker buildx imagetools inspect "$image" --raw > "${registry}-index.json"
-            jq -e '[.manifests[] | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")) | .platform.architecture] | sort == ["amd64","arm64"]' "${registry}-index.json"
-            jq -e 'all(.manifests[] | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")); .digest | test("^sha256:[0-9a-f]{64}$"))' "${registry}-index.json"
-            docker buildx imagetools inspect "$image" > "${registry}-descriptor.txt"
-            OBSERVED_DIGEST="$(sed -n 's/^Digest:[[:space:]]*//p' "${registry}-descriptor.txt")"
-            [[ "$OBSERVED_DIGEST" == "$DIGEST" ]]
-          done
-          jq -n --arg commit "$SOURCE_SHA" --arg version "$VERSION" --arg tag "$GITHUB_REF_NAME" \
-            --arg mainCiRunId "$MAIN_CI_RUN_ID" --arg uiVersion "$UI_VERSION" --arg runId "$GITHUB_RUN_ID" --arg actor "$REGISTRY_ACTOR" --arg digest "$DIGEST" \
-            --arg ghcr "$GHCR" --arg gitea "$GITEA" --slurpfile index ghcr-index.json \
-            '{schemaVersion:"hotm.ui-availability-publication.v1",profile:"ui-availability",commit:$commit,version:$version,uiSourceVersion:$uiVersion,priorMainCiRunId:$mainCiRunId,releaseTag:$tag,runId:$runId,actor:$actor,ui:{tags:[$ghcr,$gitea],digest:$digest,platforms:[$index[0].manifests[] | select(.platform.os=="linux" and (.platform.architecture=="amd64" or .platform.architecture=="arm64")) | {os:.platform.os,architecture:.platform.architecture,digest:.digest}]},qualification:"UI CI and image build only; backend/native desktop/runtime acceptance is separate"}' > hotm-ui-availability-receipt.json
+          printf '%s  %s\n' 'aa1b02351e17da7594ce2fbd92f5a27c4292f26be0a9995e460748adc85781d7' 'tools/ci/publish-ui-availability-client.sh' | sha256sum --check --status
+          set +e
+          XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+            /usr/bin/systemd-run --user --scope --expand-environment=no \
+            --unit="ui-hotm-pub-client-${GITHUB_RUN_ID}" \
+            --property=CPUQuota=25% --property=MemoryMax=512M --property=MemorySwapMax=0 \
+            --property=TasksMax=64 --property=RuntimeMaxSec=800s \
+            /bin/bash tools/ci/publish-ui-availability-client.sh
+          scope_status=$?
+          set -e
+          printf 'UI_CLIENT_SCOPE_RC=%s\n' "$scope_status" >> "$GITHUB_ENV"
+          exit "$scope_status"
       - name: Preserve publication receipt and platform descriptors
         if: always()
         uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
@@ -254,4 +242,21 @@ jobs:
             ghcr-descriptor.txt
             gitea-descriptor.txt
             builder-capabilities.txt
+          if-no-files-found: error
+      - name: Join actual controller and bounded-client terminal cleanup
+        if: always()
+        shell: bash
+        env:
+          UI_PUBLICATION_JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          if [[ "${UI_BUILDER_ADMITTED:-}" == yes ]]; then
+            /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py complete
+          fi
+      - name: Preserve joined terminal proof
+        if: always()
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        with:
+          name: hotm-ui-publication-owned-terminal-proof
+          path: joined-publication-proof.json
           if-no-files-found: error

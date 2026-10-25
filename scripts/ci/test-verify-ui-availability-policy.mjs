@@ -8,6 +8,7 @@ const source = 'a'.repeat(40);
 const release = { source, version: '2026.10.1', ref: `refs/tags/ui-availability-2026.10.1-${source}`,
   actor: 'release-operator', allowedActor: 'release-operator', repository: 'Fortemi/HotM', server: 'https://git.integrolabs.net' };
 const workflow = readFileSync(new URL('../../.gitea/workflows/publish-hotm-ui-availability.yml', import.meta.url), 'utf8');
+const publisher = readFileSync(new URL('../../tools/ci/publish-ui-availability-client.sh', import.meta.url), 'utf8');
 
 test('availability identity binds the signed release namespace, CalVer and full source SHA', () => {
   assert.equal(availabilityIdentity(release).imageTag, release.ref.slice('refs/tags/'.length));
@@ -25,7 +26,7 @@ for (const [name, override] of [
   ['mirror server', { server: 'https://github.com' }],
 ]) test(`reject ${name}`, () => assert.throws(() => availabilityIdentity({ ...release, ...override })));
 
-test('actual availability workflow retains all publication controls', () => assert.equal(checkAvailabilityWorkflow(workflow), true));
+test('actual availability workflow retains all publication controls', () => assert.equal(checkAvailabilityWorkflow(workflow, publisher), true));
 for (const [name, oldText, replacement] of [
   ['branch trigger', '  workflow_dispatch:', '  push:\n    branches: [main]\n  workflow_dispatch:'],
   ['unsigned release', 'tools/ci/verify-ui-availability-tag.sh "$TAG" "$SOURCE_SHA" "$VERSION"', ':'],
@@ -37,8 +38,10 @@ for (const [name, oldText, replacement] of [
   ['ignored gate failure', '  ui-quality-gate:\n', '  ui-quality-gate:\n    continue-on-error: true\n'],
   ['removed ordinary policy', 'node scripts/ci/verify-container-release-policy.mjs', ':'],
 ]) test(`workflow rejects ${name}`, () => {
-  assert.ok(workflow.includes(oldText), `missing mutation target: ${oldText}`);
-  assert.throws(() => checkAvailabilityWorkflow(workflow.replace(oldText, replacement)));
+  const inWorkflow = workflow.includes(oldText);
+  assert.ok(inWorkflow || publisher.includes(oldText), `missing mutation target: ${oldText}`);
+  assert.throws(() => checkAvailabilityWorkflow(inWorkflow ? workflow.replace(oldText, replacement) : workflow,
+                                               inWorkflow ? publisher : publisher.replace(oldText, replacement)));
 });
 
 const tagVerifier = readFileSync(new URL('../../tools/ci/verify-ui-availability-tag.sh', import.meta.url), 'utf8');
@@ -92,5 +95,13 @@ test('target-platform runtime shell execution is rejected', () => {
   assert.throws(() => checkUiDockerfile(uiDockerfile + '\nRUN chmod +x /docker-entrypoint.d/40-env-config.sh\n'));
 });
 test('CI credential in a curl argument is rejected', () => {
-  assert.throws(() => checkAvailabilityWorkflow(workflow.replace('--header @/dev/fd/3', '--header "Authorization: token value"')));
+  assert.throws(() => checkAvailabilityWorkflow(workflow.replace('--header @/dev/fd/3', '--header "Authorization: token value"'), publisher));
+});
+
+test('publisher must execute inside an explicit owned scope', () => {
+  assert.throws(() => checkAvailabilityWorkflow(workflow.replace('--user --scope --expand-environment=no', '--user'), publisher));
+});
+
+test('publisher credential in process arguments is rejected', () => {
+  assert.throws(() => checkAvailabilityWorkflow(workflow, publisher + '\ncurl --header "Authorization: token synthetic" https://example.invalid\n'));
 });
