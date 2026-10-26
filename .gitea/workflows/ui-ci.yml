@@ -132,6 +132,16 @@ jobs:
         shell: bash
         run: bash ci/test-vault-fetch-argv.sh
 
+      - name: Provision Python 3 for registry policy tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+          fi
+          python3 --version
+
       - name: Verify release-only container publication
         run: |
           node scripts/ci/verify-container-release-policy.mjs

@@ -106,6 +106,15 @@ jobs:
           unset AUTH REPO_TOKEN
           git checkout --detach FETCH_HEAD
           [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+      - name: Provision Python 3 for registry policy tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+          fi
+          python3 --version
       - name: Enforce unchanged ordinary publication policy and UI availability policy
         shell: bash
         run: |

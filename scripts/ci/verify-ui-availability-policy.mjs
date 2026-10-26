@@ -78,6 +78,31 @@ export function checkAvailabilityWorkflow(text, publisherText = '') {
   return true;
 }
 
+export function checkPythonProvision(workflow, jobName) {
+  assert.ok(['quality-gate', 'ui-quality-gate'].includes(jobName), 'known UI quality job required');
+  const marker = `\n  ${jobName}:`;
+  const start = workflow.indexOf(marker);
+  assert.ok(start >= 0, `${jobName} missing`);
+  const remainder = workflow.slice(start + marker.length);
+  const nextJob = remainder.search(/\n  [A-Za-z0-9_-]+:/);
+  const quality = nextJob < 0 ? remainder : remainder.slice(0, nextJob);
+  assert.ok(quality.includes('runs-on: node-20'), 'UI quality runner changed');
+  const provisionStart = quality.indexOf('      - name: Provision Python 3 for registry policy tests');
+  const testCall = quality.indexOf('python3 -m unittest tools/ci/test_check_ui_image_absence.py');
+  assert.ok(provisionStart >= 0 && testCall > provisionStart, 'Python must be provisioned before registry tests');
+  const nextStep = quality.indexOf('\n      - name:', provisionStart + 1);
+  assert.ok(nextStep > provisionStart && nextStep < testCall, 'Python provisioning must be a separate prior step');
+  const provision = quality.slice(provisionStart, nextStep);
+  for (const fragment of [
+    'set -euo pipefail',
+    'if ! command -v python3 >/dev/null 2>&1; then',
+    'apt-get update -qq',
+    'DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3',
+    'python3 --version',
+  ]) assert.ok(provision.includes(fragment), `missing Python runtime provision: ${fragment}`);
+  return true;
+}
+
 
 export function checkUiDockerfile(text) {
   assert.match(text, /^FROM --platform=\$BUILDPLATFORM node:[^\s]+ AS builder$/m, 'static JS build must use the build platform');
@@ -148,6 +173,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const root = process.argv[2] ? resolve(process.argv[2]) : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   checkAvailabilityWorkflow(readFileSync(resolve(root, '.gitea/workflows/publish-hotm-ui-availability.yml'), 'utf8'),
                             readFileSync(resolve(root, 'tools/ci/publish-ui-availability-client.sh'), 'utf8'));
+  checkPythonProvision(readFileSync(resolve(root, '.gitea/workflows/ui-ci.yml'), 'utf8'), 'quality-gate');
+  checkPythonProvision(readFileSync(resolve(root, '.gitea/workflows/publish-hotm-ui-availability.yml'), 'utf8'), 'ui-quality-gate');
   checkTagVerifier(readFileSync(resolve(root, 'tools/ci/verify-ui-availability-tag.sh'), 'utf8'));
   checkTagCutTool(readFileSync(resolve(root, 'tools/release/cut-ui-availability-tag.sh'), 'utf8'));
   checkUiDockerfile(readFileSync(resolve(root, 'docker/ui/Dockerfile'), 'utf8'));

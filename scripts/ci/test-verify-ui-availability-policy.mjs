@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { availabilityIdentity, checkAvailabilityWorkflow, checkTagVerifier, checkCiAdmission, checkTagCutTool, checkUiDockerfile } from './verify-ui-availability-policy.mjs';
+import { availabilityIdentity, checkAvailabilityWorkflow, checkPythonProvision, checkTagVerifier, checkCiAdmission, checkTagCutTool, checkUiDockerfile } from './verify-ui-availability-policy.mjs';
 
 const source = 'a'.repeat(40);
 const release = { source, version: '2026.10.1', ref: `refs/tags/ui-availability-2026.10.1-${source}`,
   actor: 'release-operator', allowedActor: 'release-operator', repository: 'Fortemi/HotM', server: 'https://git.integrolabs.net' };
 const workflow = readFileSync(new URL('../../.gitea/workflows/publish-hotm-ui-availability.yml', import.meta.url), 'utf8');
+const uiCi = readFileSync(new URL('../../.gitea/workflows/ui-ci.yml', import.meta.url), 'utf8');
 const publisher = readFileSync(new URL('../../tools/ci/publish-ui-availability-client.sh', import.meta.url), 'utf8');
 
 test('availability identity binds the signed release namespace, CalVer and full source SHA', () => {
@@ -27,6 +28,18 @@ for (const [name, override] of [
 ]) test(`reject ${name}`, () => assert.throws(() => availabilityIdentity({ ...release, ...override })));
 
 test('actual availability workflow retains all publication controls', () => assert.equal(checkAvailabilityWorkflow(workflow, publisher), true));
+for (const [name, text, job] of [
+  ['main UI CI', uiCi, 'quality-gate'],
+  ['release UI quality gate', workflow, 'ui-quality-gate'],
+]) {
+  test(`${name} provisions Python before focused registry tests`, () => assert.equal(checkPythonProvision(text, job), true));
+  test(`${name} rejects missing Python install`, () => assert.throws(() => checkPythonProvision(
+    text.replace('DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3', ':'), job)));
+  test(`${name} rejects provisioning after the registry tests`, () => assert.throws(() => checkPythonProvision(
+    text.replace('      - name: Provision Python 3 for registry policy tests', '      - name: Delayed Python provision')
+        .replace('python3 -m unittest tools/ci/test_check_ui_image_absence.py',
+                 'python3 -m unittest tools/ci/test_check_ui_image_absence.py\n      - name: Provision Python 3 for registry policy tests'), job)));
+}
 for (const [name, oldText, replacement] of [
   ['branch trigger', '  workflow_dispatch:', '  push:\n    branches: [main]\n  workflow_dispatch:'],
   ['unsigned release', 'tools/ci/verify-ui-availability-tag.sh "$TAG" "$SOURCE_SHA" "$VERSION"', ':'],
