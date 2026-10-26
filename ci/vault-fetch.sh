@@ -150,17 +150,26 @@ elif [[ "${VAULT_SKIP_VERIFY:-0}" != "0" ]]; then
 fi
 
 token="$(
-  jq -n --arg role_id "$VAULT_CI_ROLE_ID" --arg secret_id "$VAULT_CI_SECRET_ID" \
-    '{role_id:$role_id, secret_id:$secret_id}' |
-  curl -fsS "${VAULT_CURL_TLS_ARGS[@]}" --max-time 20 -X POST --data @- \
+  jq -n '{role_id:env.VAULT_CI_ROLE_ID, secret_id:env.VAULT_CI_SECRET_ID}' |
+  curl -q -fsS "${VAULT_CURL_TLS_ARGS[@]}" --max-time 20 -X POST --data @- \
     "$VAULT_ADDR/v1/auth/approle/login" |
   jq -er '.auth.client_token'
 )"
+[[ -n "$token" && "$token" != *$'\n'* && "$token" != *$'\r'* ]] || die "vault returned an invalid token"
 mask "$token"
+curl_with_token() {
+  local max_time="$1" token_fd status=0
+  shift
+  exec {token_fd}< <(printf 'X-Vault-Token: %s\n' "$token")
+  curl -q -fsS "${VAULT_CURL_TLS_ARGS[@]}" --max-time "$max_time" \
+    -H "@/dev/fd/$token_fd" "$@" || status=$?
+  exec {token_fd}<&-
+  return "$status"
+}
+
 revoke_token() {
   [[ -n "${token:-}" ]] || return 0
-  curl -fsS "${VAULT_CURL_TLS_ARGS[@]}" --max-time 10 \
-    -H "X-Vault-Token: $token" \
+  curl_with_token 10 \
     -X POST "$VAULT_ADDR/v1/auth/token/revoke-self" >/dev/null 2>&1 || true
   token=""
 }
@@ -183,9 +192,7 @@ while read -r kind name path field extra; do
   [[ "$path" == */* ]] || die "path must be mount/path: $path"
   api_path="$(kv_data_path "$path")"
   value="$(
-    curl -fsS "${VAULT_CURL_TLS_ARGS[@]}" --max-time 20 \
-      -H "X-Vault-Token: $token" \
-      "$VAULT_ADDR/v1/$api_path" |
+    curl_with_token 20 "$VAULT_ADDR/v1/$api_path" |
     jq -er --arg field "$field" '.data.data[$field]'
   )"
 

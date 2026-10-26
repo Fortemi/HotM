@@ -92,14 +92,33 @@ async function installShellMocks(page: Page, notes: NoteSummary[] = []) {
 
 async function openSidebar(page: Page) {
   const sidebarHeading = page.getByText('Hall of the Mind', { exact: true });
-  if (await sidebarHeading.isVisible().catch(() => false)) {
-    return;
+  const desktopSidebar = page.locator('[data-slot="sidebar"][data-state]:not([data-mobile="true"])');
+  const mobileSidebar = page.locator('[data-slot="sidebar"][data-mobile="true"]');
+  const toggle = page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first();
+
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    // An open mobile drawer hides the outside trigger from role queries.
+    if (await mobileSidebar.isVisible()) {
+      await expect(sidebarHeading).toBeInViewport();
+      return;
+    }
+    await expect(toggle).toBeVisible();
+    // Wait for the lazy shell's mobile effect before deciding to open it.
+    await expect(desktopSidebar).toHaveCount(0);
+    if (!(await mobileSidebar.isVisible())) {
+      await toggle.click();
+    }
+    await expect(mobileSidebar).toBeVisible();
+  } else {
+    await expect(toggle).toBeVisible();
+    await expect(desktopSidebar).toBeVisible();
+    if ((await desktopSidebar.getAttribute('data-state')) === 'collapsed') {
+      await toggle.click();
+    }
+    await expect(desktopSidebar).toHaveAttribute('data-state', 'expanded');
   }
 
-  const toggle = page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first();
-  await expect(toggle).toBeVisible();
-  await toggle.click();
-  await expect(sidebarHeading).toBeVisible();
+  await expect(sidebarHeading).toBeInViewport();
 }
 
 async function closeMobileSidebar(page: Page) {

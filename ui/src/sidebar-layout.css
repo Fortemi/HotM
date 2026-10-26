@@ -6,7 +6,7 @@
 }
 
 /* Ensure sidebar stays in place */
-[data-slot="sidebar"] {
+[data-slot="sidebar"]:not([data-mobile="true"]) {
   position: relative !important;
   display: block !important;
 }
