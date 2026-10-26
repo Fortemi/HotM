@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/check-publication-client.py scope
+/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/check-publication-client.py scope
 export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/dev/shm}/hotm-ui-registry.XXXXXX")"
 finish_client() {
   result=$?
@@ -9,7 +9,7 @@ finish_client() {
     [[ "$(stat -c %s ui-registry-absence.json)" -le 4096 ]] && cat ui-registry-absence.json || result=1
   fi
   rm -rf "$DOCKER_CONFIG"
-  UI_CLIENT_EXIT_STATUS="$result" /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/check-publication-client.py final || result=1
+  UI_CLIENT_EXIT_STATUS="$result" /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/check-publication-client.py final || result=1
   exit "$result"
 }
 trap finish_client EXIT
@@ -25,7 +25,7 @@ fi
 unset GH_PUBLISH_TOKEN BUILD_REPO_TOKEN
 GHCR="ghcr.io/fortemi/hotm-ui:${IMAGE_TAG}"
 GITEA="git.integrolabs.net/fortemi/hotm-ui:${IMAGE_TAG}"
-UI_BUILDER_BUDGET="$(/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/check-publication-client.py budget)"
+UI_BUILDER_BUDGET="$(/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/check-publication-client.py budget)"
 [[ "$UI_BUILDER_BUDGET" =~ ^[1-9][0-9]*$ ]]
 timeout --signal=TERM --kill-after=5s "${UI_BUILDER_BUDGET:?}s" docker buildx build --builder "$BUILDER" \
   --platform linux/amd64,linux/arm64 --file docker/ui/Dockerfile \

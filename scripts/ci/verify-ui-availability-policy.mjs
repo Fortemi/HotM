@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +17,31 @@ export function availabilityIdentity({ ref, source, version, actor, allowedActor
 }
 
 export function checkAvailabilityWorkflow(text, publisherText = '') {
+  const v4 = '/home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4';
+  const client = `${v4}/check-publication-client.py`;
   const header = text.split('\njobs:', 1)[0];
   assert.ok(header.includes('  workflow_dispatch:'), 'explicit release dispatch required');
   assert.ok(!/^\s+(?:push|create|pull_request|workflow_run|schedule):/m.test(header), 'automatic/branch publication forbidden');
   assert.ok(!/--header\s+["']Authorization:|git -c ["']http\.extraHeader/.test(text + '\n' + publisherText), 'credential values must not be passed as process arguments');
   assert.ok(!/hotm-bundle|docker\/bundle|:latest|--allow/.test(publisherText), 'publisher must preserve UI-only immutable tags');
   assert.ok(!/continue-on-error:|if: always\(\).*publish|hotm-bundle|docker\/bundle|:latest|--allow/.test(text), 'publication bypass, bundle or mutable tag forbidden');
+  assert.ok(!/publication-proposal-v[123]\//.test(text + '\n' + publisherText), 'previous publication controller forbidden');
+  for (const fragment of [
+    `${v4}/evidence/serve/docker-config/buildx`,
+    `'e00d39ecbc11cb319e848fbaf924c4dc7bd53d88b8f630f9cda9b35f7f705c1a' '${client}'`,
+    `--unit="ui-hotm-pub-20261026-d-client-\${GITHUB_RUN_ID}"`,
+    '--property=MemorySwapMax=0',
+    `${client} check`,
+    `${client} complete`,
+  ]) assert.ok(text.includes(fragment), `missing V4 durable publication binding: ${fragment}`);
+  for (const mode of ['scope', 'final', 'budget']) {
+    assert.ok(publisherText.includes(`${client} ${mode}`), `publisher missing V4 ${mode} client`);
+  }
+  if (publisherText) {
+    const publisherSha = createHash('sha256').update(publisherText).digest('hex');
+    assert.ok(text.includes(`'${publisherSha}' 'tools/ci/publish-ui-availability-client.sh'`),
+      'workflow must pin exact publisher bytes');
+  }
   for (const fragment of [
     "github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/ui-availability-')",
     "github.repository == 'Fortemi/HotM'",

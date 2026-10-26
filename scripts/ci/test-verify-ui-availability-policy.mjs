@@ -54,11 +54,26 @@ for (const [name, oldText, replacement] of [
   ['removed absence gate', 'if ! /usr/bin/python3 -I -S -B tools/ci/check-ui-image-absence.py; then', 'if ! true; then'],
   ['removed absence diagnostic log', 'cat ui-registry-absence.json', ':'],
   ['removed final publication receipt log', 'cat hotm-ui-availability-receipt.json', ':'],
+  ['V3 builder configuration', 'publication-proposal-v4/evidence/serve/docker-config/buildx', 'publication-proposal-v3/evidence/serve/docker-config/buildx'],
+  ['V3 client scope', 'ui-hotm-pub-20261026-d-client-${GITHUB_RUN_ID}', 'ui-hotm-pub-20261026-c-client-${GITHUB_RUN_ID}'],
+  ['removed client swap cap', '--property=MemorySwapMax=0', '--property=MemorySwapMax=max'],
+  ['unreviewed V4 client', 'e00d39ecbc11cb319e848fbaf924c4dc7bd53d88b8f630f9cda9b35f7f705c1a', '0'.repeat(64)],
 ]) test(`workflow rejects ${name}`, () => {
   const inWorkflow = workflow.includes(oldText);
   assert.ok(inWorkflow || publisher.includes(oldText), `missing mutation target: ${oldText}`);
   assert.throws(() => checkAvailabilityWorkflow(inWorkflow ? workflow.replace(oldText, replacement) : workflow,
                                                inWorkflow ? publisher : publisher.replace(oldText, replacement)));
+});
+
+test('publisher cannot call a previous publication client', () => {
+  assert.throws(() => checkAvailabilityWorkflow(workflow,
+    publisher.replaceAll('publication-proposal-v4/check-publication-client.py',
+      'publication-proposal-v3/check-publication-client.py')));
+});
+
+test('workflow rejects a publisher whose bytes no longer match its pinned hash', () => {
+  assert.throws(() => checkAvailabilityWorkflow(workflow, publisher + '\n# unreviewed change\n'),
+    /pin exact publisher bytes/);
 });
 
 test('publisher cannot restore CLI stderr as proof of absence', () => {

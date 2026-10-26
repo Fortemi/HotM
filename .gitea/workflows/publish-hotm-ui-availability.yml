@@ -167,7 +167,7 @@ jobs:
     runs-on: matric-builder
     timeout-minutes: 15
     env:
-      BUILDX_CONFIG: /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/evidence/serve/docker-config/buildx
+      BUILDX_CONFIG: /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/evidence/serve/docker-config/buildx
       BUILDER: ${{ vars.HOTM_UI_MULTIARCH_BUILDER }}
       SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
     steps:
@@ -191,8 +191,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(id -u)" == 1000 && "$(id -g)" == 1000 ]]
-          printf '%s  %s\n' 'c03c78968c73df15e0c79c2efe3ce4a672868538647cf2a35ba95a0b594704de' '/home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/check-publication-client.py' | sha256sum --check --status
-          /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/check-publication-client.py check
+          printf '%s  %s\n' 'e00d39ecbc11cb319e848fbaf924c4dc7bd53d88b8f630f9cda9b35f7f705c1a' '/home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/check-publication-client.py' | sha256sum --check --status
+          /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/check-publication-client.py check
       - name: Require a provisioned multiarch builder
         shell: bash
         env:
@@ -227,12 +227,12 @@ jobs:
           MAIN_CI_RUN_ID: ${{ needs.verify-release.outputs.main_ci_run_id }}
         run: |
           set -euo pipefail
-          printf '%s  %s\n' '8d28df73f16b58dc2db0f6d81a896320eba6386db0980779b0dcd00597cab432' 'tools/ci/publish-ui-availability-client.sh' | sha256sum --check --status
+          printf '%s  %s\n' '03e481acee821437c86c4c62d17c353e8cd49776511b04aae5ccdec81b389427' 'tools/ci/publish-ui-availability-client.sh' | sha256sum --check --status
           printf '%s  %s\n' 'ff3ea52bc186c906bf33a57bda8e5f814cabb9e1775dc11f0c153779770ad9b0' 'tools/ci/check-ui-image-absence.py' | sha256sum --check --status
           set +e
           XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
             /usr/bin/systemd-run --user --scope --expand-environment=no \
-            --unit="ui-hotm-pub-20261026-c-client-${GITHUB_RUN_ID}" \
+            --unit="ui-hotm-pub-20261026-d-client-${GITHUB_RUN_ID}" \
             --property=CPUQuota=25% --property=MemoryMax=512M --property=MemorySwapMax=0 \
             --property=TasksMax=64 --property=RuntimeMaxSec=800s \
             /bin/bash tools/ci/publish-ui-availability-client.sh
@@ -263,7 +263,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${UI_BUILDER_ADMITTED:-}" == yes ]]; then
-            /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v3/check-publication-client.py complete
+            /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v4/check-publication-client.py complete
           fi
       - name: Preserve joined terminal proof
         if: always()
