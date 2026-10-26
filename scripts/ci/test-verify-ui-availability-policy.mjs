@@ -37,11 +37,17 @@ for (const [name, oldText, replacement] of [
   ['bundle publication', '--file docker/ui/Dockerfile', '--file docker/bundle/Dockerfile'],
   ['ignored gate failure', '  ui-quality-gate:\n', '  ui-quality-gate:\n    continue-on-error: true\n'],
   ['removed ordinary policy', 'node scripts/ci/verify-container-release-policy.mjs', ':'],
+  ['removed registry absence test', 'python3 -m unittest tools/ci/test_check_ui_image_absence.py', ':'],
+  ['removed absence gate', 'if ! /usr/bin/python3 -I -S -B tools/ci/check-ui-image-absence.py; then', 'if ! true; then'],
 ]) test(`workflow rejects ${name}`, () => {
   const inWorkflow = workflow.includes(oldText);
   assert.ok(inWorkflow || publisher.includes(oldText), `missing mutation target: ${oldText}`);
   assert.throws(() => checkAvailabilityWorkflow(inWorkflow ? workflow.replace(oldText, replacement) : workflow,
                                                inWorkflow ? publisher : publisher.replace(oldText, replacement)));
+});
+
+test('publisher cannot restore CLI stderr as proof of absence', () => {
+  assert.throws(() => checkAvailabilityWorkflow(workflow, publisher + '\nmissing-image.txt\n'));
 });
 
 const tagVerifier = readFileSync(new URL('../../tools/ci/verify-ui-availability-tag.sh', import.meta.url), 'utf8');

@@ -38,6 +38,7 @@ export function checkAvailabilityWorkflow(text, publisherText = '') {
     'node scripts/ci/verify-container-release-policy.mjs',
     'node --test scripts/ci/test-verify-container-release-policy.mjs',
     'node --test scripts/ci/test-verify-ui-availability-policy.mjs',
+    'python3 -m unittest tools/ci/test_check_ui_image_absence.py',
     'npm run typecheck',
     'npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism',
     'npm run test:realtime',
@@ -51,9 +52,11 @@ export function checkAvailabilityWorkflow(text, publisherText = '') {
     'vars.HOTM_UI_MULTIARCH_BUILDER',
     '--user --scope --expand-environment=no',
     'tools/ci/publish-ui-availability-client.sh',
+    'tools/ci/check-ui-image-absence.py',
     'docker buildx inspect "$BUILDER" --bootstrap',
     '--platform linux/amd64,linux/arm64 --file docker/ui/Dockerfile',
-    'Refusing to overwrite an existing UI availability image',
+    'UI registry absence check blocked',
+    'ui-registry-absence.json',
     '--tag "$GHCR" --tag "$GITEA" --metadata-file ui-image-metadata.json --push .',
     'ci/vault-fetch.sh --spec ci/vault-fetch.registry.spec',
     'sort == ["amd64","arm64"]',
@@ -61,6 +64,13 @@ export function checkAvailabilityWorkflow(text, publisherText = '') {
     'hotm.ui-availability-publication.v1',
     'hotm-ui-availability-receipt.json',
   ]) assert.ok((text + '\n' + publisherText).includes(fragment), `missing availability release control: ${fragment}`);
+  assert.match(publisherText,
+    /if ! \/usr\/bin\/python3 -I -S -B tools\/ci\/check-ui-image-absence\.py; then\s+unset GH_PUBLISH_TOKEN BUILD_REPO_TOKEN\s+echo 'UI registry absence check blocked; see ui-registry-absence\.json' >&2\s+exit 1\s+fi/,
+    'registry absence failure must stop publication');
+  assert.ok(publisherText.indexOf('tools/ci/check-ui-image-absence.py') < publisherText.indexOf('docker buildx build'),
+    'authenticated absence must precede the only image push');
+  assert.ok(!/existing-image\.txt|missing-image\.txt|grep -Eiq 'manifest unknown\|name unknown'/.test(publisherText),
+    'CLI stderr must not authorize image tag absence');
   assert.equal(((text + '\n' + publisherText).match(/--push\s+\./g) ?? []).length, 1, 'exactly one UI publication command required');
   for (const match of text.matchAll(/uses:\s*([^\s]+)/g)) {
     assert.match(match[1], /^actions\/upload-artifact@[0-9a-f]{40}$/, 'only pinned receipt-upload action allowed');

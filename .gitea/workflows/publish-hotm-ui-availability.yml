@@ -114,6 +114,7 @@ jobs:
           node --test scripts/ci/test-verify-container-release-policy.mjs
           node scripts/ci/verify-ui-availability-policy.mjs
           node --test scripts/ci/test-verify-ui-availability-policy.mjs scripts/ci/test-ui-runtime-config.mjs
+          python3 -m unittest tools/ci/test_check_ui_image_absence.py
       - name: Clean UI dependency install
         working-directory: ui
         run: npm ci
@@ -157,7 +158,7 @@ jobs:
     runs-on: matric-builder
     timeout-minutes: 15
     env:
-      BUILDX_CONFIG: /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/evidence/serve/docker-config/buildx
+      BUILDX_CONFIG: /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/evidence/serve/docker-config/buildx
       BUILDER: ${{ vars.HOTM_UI_MULTIARCH_BUILDER }}
       SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
     steps:
@@ -181,8 +182,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(id -u)" == 1000 && "$(id -g)" == 1000 ]]
-          printf '%s  %s\n' '5e8f13b67aa122292f6863ef7f97996e58d40538a55749d1e0b62b48623e3c3d' '/home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py' | sha256sum --check --status
-          /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py check
+          printf '%s  %s\n' '620f4fcaae94db3931f247033c6bdb069e8e3cab43c6c8f05a1463cb5ded4e34' '/home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/check-publication-client.py' | sha256sum --check --status
+          /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/check-publication-client.py check
       - name: Require a provisioned multiarch builder
         shell: bash
         env:
@@ -217,11 +218,12 @@ jobs:
           MAIN_CI_RUN_ID: ${{ needs.verify-release.outputs.main_ci_run_id }}
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 'aa1b02351e17da7594ce2fbd92f5a27c4292f26be0a9995e460748adc85781d7' 'tools/ci/publish-ui-availability-client.sh' | sha256sum --check --status
+          printf '%s  %s\n' '81efef95fcbd33a36a3278dbb6a4f55becb03c9d9ce05936eb652ba03e85420d' 'tools/ci/publish-ui-availability-client.sh' | sha256sum --check --status
+          printf '%s  %s\n' '1a4096759b0276fd607c09cb560de17068993716693fb27ea872a7768bcdb407' 'tools/ci/check-ui-image-absence.py' | sha256sum --check --status
           set +e
           XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
             /usr/bin/systemd-run --user --scope --expand-environment=no \
-            --unit="ui-hotm-pub-client-${GITHUB_RUN_ID}" \
+            --unit="ui-hotm-pub-20261026-b-client-${GITHUB_RUN_ID}" \
             --property=CPUQuota=25% --property=MemoryMax=512M --property=MemorySwapMax=0 \
             --property=TasksMax=64 --property=RuntimeMaxSec=800s \
             /bin/bash tools/ci/publish-ui-availability-client.sh
@@ -236,6 +238,7 @@ jobs:
           name: hotm-ui-availability-publication
           path: |
             hotm-ui-availability-receipt.json
+            ui-registry-absence.json
             ui-image-metadata.json
             ghcr-index.json
             gitea-index.json
@@ -251,7 +254,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${UI_BUILDER_ADMITTED:-}" == yes ]]; then
-            /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py complete
+            /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/check-publication-client.py complete
           fi
       - name: Preserve joined terminal proof
         if: always()

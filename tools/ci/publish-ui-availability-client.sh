@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
-/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py scope
+/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/check-publication-client.py scope
 export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/dev/shm}/hotm-ui-registry.XXXXXX")"
 finish_client() {
   result=$?
   trap - EXIT
   rm -rf "$DOCKER_CONFIG"
-  UI_CLIENT_EXIT_STATUS="$result" /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py final || result=1
+  UI_CLIENT_EXIT_STATUS="$result" /usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/check-publication-client.py final || result=1
   exit "$result"
 }
 trap finish_client EXIT
 printf '%s\n' "${GH_PUBLISH_TOKEN:?}" | docker login ghcr.io -u fortemi --password-stdin
 printf '%s\n' "${BUILD_REPO_TOKEN:?}" | docker login git.integrolabs.net -u "$REGISTRY_ACTOR" --password-stdin
+# The helper accepts absence only from each registry's authenticated 404
+# plus a recognized distribution error code. Its JSON contains no credentials.
+if ! /usr/bin/python3 -I -S -B tools/ci/check-ui-image-absence.py; then
+  unset GH_PUBLISH_TOKEN BUILD_REPO_TOKEN
+  echo 'UI registry absence check blocked; see ui-registry-absence.json' >&2
+  exit 1
+fi
 unset GH_PUBLISH_TOKEN BUILD_REPO_TOKEN
 GHCR="ghcr.io/fortemi/hotm-ui:${IMAGE_TAG}"
 GITEA="git.integrolabs.net/fortemi/hotm-ui:${IMAGE_TAG}"
-# A failed inspection is not evidence of absence. Accept only a
-# registry's explicit not-found response; auth/network errors fail.
-for image in "$GHCR" "$GITEA"; do
-  if docker buildx imagetools inspect "$image" > existing-image.txt 2> missing-image.txt; then
-    echo 'Refusing to overwrite an existing UI availability image' >&2; exit 1
-  fi
-  grep -Eiq 'manifest unknown|name unknown' missing-image.txt
-done
-UI_BUILDER_BUDGET="$(/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal/check-publication-client.py budget)"
+UI_BUILDER_BUDGET="$(/usr/bin/python3 -I -S -B /home/roctinam/dev/fortemi-suite/.aiwg/working/hotm-online-20261023/ui-independent-deploy-20261025/builder-draft/publication-proposal-v2/check-publication-client.py budget)"
 [[ "$UI_BUILDER_BUDGET" =~ ^[1-9][0-9]*$ ]]
 timeout --signal=TERM --kill-after=5s "${UI_BUILDER_BUDGET:?}s" docker buildx build --builder "$BUILDER" \
   --platform linux/amd64,linux/arm64 --file docker/ui/Dockerfile \

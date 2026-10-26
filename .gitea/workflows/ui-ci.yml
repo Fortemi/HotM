@@ -39,6 +39,8 @@ on:
       - 'scripts/ci/test-ui-runtime-config.mjs'
       - 'tools/ci/verify-ui-availability-tag.sh'
       - 'tools/ci/publish-ui-availability-client.sh'
+      - 'tools/ci/check-ui-image-absence.py'
+      - 'tools/ci/test_check_ui_image_absence.py'
       - 'tools/release/cut-ui-availability-tag.sh'
       - 'docker/ui/**'
   create:
@@ -68,6 +70,8 @@ on:
       - 'scripts/ci/test-ui-runtime-config.mjs'
       - 'tools/ci/verify-ui-availability-tag.sh'
       - 'tools/ci/publish-ui-availability-client.sh'
+      - 'tools/ci/check-ui-image-absence.py'
+      - 'tools/ci/test_check_ui_image_absence.py'
       - 'tools/release/cut-ui-availability-tag.sh'
       - 'docker/ui/**'
   workflow_dispatch:
@@ -134,6 +138,7 @@ jobs:
           node --test scripts/ci/test-verify-container-release-policy.mjs
           node scripts/ci/verify-ui-availability-policy.mjs
           node --test scripts/ci/test-verify-ui-availability-policy.mjs scripts/ci/test-ui-runtime-config.mjs
+          python3 -m unittest tools/ci/test_check_ui_image_absence.py
 
       - name: Type check
         working-directory: ui
