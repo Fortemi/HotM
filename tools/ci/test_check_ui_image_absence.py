@@ -1,16 +1,19 @@
 """Offline protocol and fail-closed tests for the fixed UI registry absence gate."""
 from email.message import Message
+import io
 import importlib.util
 import json
 import os
 from pathlib import Path
+import runpy
 import signal
+import sys
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).with_name('check-ui-image-absence.py')
+SCRIPT = Path(__file__).resolve().with_name('check-ui-image-absence.py')
 spec = importlib.util.spec_from_file_location('check_ui_image_absence', SCRIPT)
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
@@ -86,6 +89,57 @@ class AbsenceGateTests(unittest.TestCase):
     def run_case(self, client_map):
         return gate.run_probe(TAG, 'roctibot', GH_SECRET, GITEA_SECRET,
                               client_map, time.monotonic() + 30)
+
+    def run_actual_entrypoint(self, client_map):
+        original_cwd = Path.cwd()
+        original_umask = os.umask(0o077)
+        try:
+            with tempfile.TemporaryDirectory() as owned:
+                trust = Path(owned) / 'ci/trust'
+                trust.mkdir(parents=True)
+                trust.joinpath('integro-labs-root-ca-g2.crt').write_bytes(
+                    SCRIPT.parents[2].joinpath('ci/trust/integro-labs-root-ca-g2.crt').read_bytes())
+                with patch.dict(os.environ, {
+                    'IMAGE_TAG': TAG, 'REGISTRY_ACTOR': 'roctibot',
+                    'GH_PUBLISH_TOKEN': GH_SECRET, 'BUILD_REPO_TOKEN': GITEA_SECRET,
+                }), patch.object(gate.urllib.request, 'build_opener',
+                                 side_effect=[client_map['ghcr'], client_map['gitea']]), \
+                     patch.object(gate.resource, 'setrlimit'), \
+                     patch.object(gate.signal, 'signal'), \
+                     patch.object(gate.signal, 'setitimer'), \
+                     patch.object(sys, 'argv', [str(SCRIPT)]):
+                    os.chdir(owned)
+                    try:
+                        with self.assertRaises(SystemExit) as done:
+                            runpy.run_path(str(SCRIPT), run_name='__main__')
+                    finally:
+                        os.chdir(original_cwd)
+                receipt = Path(owned, 'ui-registry-absence.json').read_text()
+                return done.exception.code, json.loads(receipt), receipt
+        finally:
+            os.chdir(original_cwd)
+            os.umask(original_umask)
+
+    def test_actual_entrypoint_exits_zero_only_for_both_absent_tags(self):
+        code, report, raw = self.run_actual_entrypoint(clients())
+        self.assertEqual(code, 0)
+        self.assertEqual(report['status'], 'ABSENT')
+        self.assertNotIn(GH_SECRET, raw)
+        self.assertNotIn(GITEA_SECRET, raw)
+        code, report, _ = self.run_actual_entrypoint(clients(gh_final=(200, b'{}', None)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report['status'], 'BLOCKED')
+
+    def test_cli_redacts_unexpected_errors_and_preserves_system_exit(self):
+        output = io.StringIO()
+        with patch.object(gate, 'main', side_effect=RuntimeError('synthetic secret')), \
+             patch.object(sys, 'stderr', output):
+            self.assertEqual(gate.cli(), 1)
+        self.assertNotIn('synthetic secret', output.getvalue())
+        with patch.object(gate, 'main', side_effect=SystemExit(7)):
+            with self.assertRaises(SystemExit) as raised:
+                gate.cli()
+        self.assertEqual(raised.exception.code, 7)
 
     def test_both_authenticated_missing_tags_pass_and_secrets_are_absent(self):
         pair = clients()

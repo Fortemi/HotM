@@ -52,6 +52,8 @@ for (const [name, oldText, replacement] of [
   ['removed ordinary policy', 'node scripts/ci/verify-container-release-policy.mjs', ':'],
   ['removed registry absence test', 'python3 -m unittest tools/ci/test_check_ui_image_absence.py', ':'],
   ['removed absence gate', 'if ! /usr/bin/python3 -I -S -B tools/ci/check-ui-image-absence.py; then', 'if ! true; then'],
+  ['removed absence diagnostic log', 'cat ui-registry-absence.json', ':'],
+  ['removed final publication receipt log', 'cat hotm-ui-availability-receipt.json', ':'],
 ]) test(`workflow rejects ${name}`, () => {
   const inWorkflow = workflow.includes(oldText);
   assert.ok(inWorkflow || publisher.includes(oldText), `missing mutation target: ${oldText}`);

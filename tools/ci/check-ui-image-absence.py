@@ -193,7 +193,7 @@ def run_probe(tag, actor, gh_token, gitea_token, clients, deadline):
             fn(clients[name], tag, credential, deadline, entry)
         except GateError as error:
             entry.update(result='INCONCLUSIVE', category=str(error))
-        except BaseException:
+        except Exception:
             entry.update(result='INCONCLUSIVE', category='unexpected')
     report['status'] = ('ABSENT' if all(entry.get('result') == 'ABSENT'
                                         for entry in report['registries'].values()) else 'BLOCKED')
@@ -239,7 +239,7 @@ def main():
                                {'ghcr': opener(gh_tls), 'gitea': opener(gitea_tls)}, deadline)
         except GateError as error:
             report.update(status='BLOCKED', category=str(error))
-        except BaseException:
+        except Exception:
             report.update(status='BLOCKED', category='unexpected')
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
@@ -249,9 +249,13 @@ def main():
         os.close(fd)
 
 
-if __name__ == '__main__':
+def cli():
     try:
-        sys.exit(main())
-    except BaseException:
+        return main()
+    except Exception:
         print('UI registry absence check blocked; see sanitized diagnostic JSON', file=sys.stderr)
-        sys.exit(1)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(cli())
