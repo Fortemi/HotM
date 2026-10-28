@@ -1,0 +1,18 @@
+# Administrator reference only. Do not apply from an agent/build job.
+# Merge into an independently admitted TRUSTED-ONLY runner's version-matched
+# config. PR workflows must not reach this registration or host directory.
+# Confirm options/valid_volumes behavior against the installed runner first.
+runner:
+  capacity: 1
+container:
+  # Retain/adapt to existing approved resource limits; never increase them here.
+  options: >-
+    --cpus=2 --memory=8g --memory-swap=8g
+    --mount=type=bind,source=/var/cache/hotm-trusted,target=/hotm-cache
+  # Deny job-requested arbitrary mounts; runner-injected mount above is trusted.
+  valid_volumes: []
+# Provision filesystem quota outside CI (example 24 GiB), preserve namespace
+# isolation, and do not expose this path/socket to untrusted runners. Set HotM
+# repository variable HOTM_CACHE_ROOT=/hotm-cache only after admission checks.
+# Cargo registry/git can be separate credential-free mounts; do not mount the
+# whole host Cargo home. Builder daemon limits/storage are independently bound.

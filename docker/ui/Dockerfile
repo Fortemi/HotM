@@ -16,10 +16,7 @@
 # ---------------------------------------------------------------------------
 FROM --platform=$BUILDPLATFORM node:22.23.4-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS builder
 
-ARG GIT_SHA=unknown
-ARG BUILD_DATE=unknown
-ARG VERSION=dev
-
+# Release labels belong to the runtime stage so they do not invalidate npm layers.
 WORKDIR /build
 
 # Install deps first (layer cache)

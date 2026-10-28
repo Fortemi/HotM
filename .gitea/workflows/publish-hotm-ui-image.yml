@@ -28,6 +28,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+env:
+  HOTM_CACHE_ROOT: ${{ vars.HOTM_CACHE_ROOT }}
+  HOTM_CACHE_COLD: ${{ vars.HOTM_CACHE_COLD }}
+
 jobs:
   build-and-push:
     name: Build & Push container images
@@ -119,7 +123,7 @@ jobs:
             TAG_ARGS="$TAG_ARGS --tag $t"
           done
 
-          docker buildx build \
+          node scripts/ci/build-cache.mjs image ui -- docker buildx build --builder hotm-builder \
             --platform linux/amd64 \
             --file docker/ui/Dockerfile \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
@@ -148,7 +152,7 @@ jobs:
             TAG_ARGS="$TAG_ARGS --tag $t"
           done
 
-          docker buildx build \
+          node scripts/ci/build-cache.mjs image bundle -- docker buildx build --builder hotm-builder \
             --platform linux/amd64 \
             --file docker/bundle/Dockerfile \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
@@ -212,3 +216,12 @@ jobs:
           echo "  docker run --env-file .env \\"
           echo "    -p 127.0.0.1:4180:4180 -p 127.0.0.1:3000:3000 \\"
           echo "    ghcr.io/fortemi/hotm-bundle:latest"
+
+      - name: Upload cache command telemetry
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: hotm-cache-build-and-push
+          path: ui/test-results/build-cache/*.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -23,3 +23,7 @@ ui/.env.*
 docker-compose*.yml
 README.md
 CHANGELOG.md
+
+.hotm-cache
+ui/test-results
+ui/playwright-report

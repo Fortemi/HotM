@@ -139,3 +139,6 @@ ui/src-tauri/binaries/
 .aiwg/working/
 .aiwg/ralph/
 .aiwg/ralph-external/
+
+# Owned bounded build accelerators; never commit dependencies or cache contents.
+/.hotm-cache/

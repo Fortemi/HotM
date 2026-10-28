@@ -4,6 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
+      - 'scripts/ci/*build-cache*'
       - 'ui/src-tauri/**'
       - 'ui/src/**'
       - 'ui/package.json'
@@ -14,6 +15,7 @@ on:
   pull_request:
     branches: [ main ]
     paths:
+      - 'scripts/ci/*build-cache*'
       - 'ui/src-tauri/**'
       - 'ui/src/**'
       - 'ui/package.json'
@@ -39,6 +41,10 @@ on:
         description: 'Distinct clean recovery memory using the hotm_live_ prefix'
         required: false
         default: ''
+
+env:
+  HOTM_CACHE_ROOT: ${{ vars.HOTM_CACHE_ROOT }}
+  HOTM_CACHE_COLD: ${{ vars.HOTM_CACHE_COLD }}
 
 jobs:
   build-tauri:
@@ -85,7 +91,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: ui
-        run: npm ci
+        run: node ../scripts/ci/build-cache.mjs npm -- npm ci
 
       - name: Run Tauri local file command-core receipt
         id: tauri_command_core
@@ -98,10 +104,10 @@ jobs:
           started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           set +e
           TAURI_CONFIG='{"bundle":{"externalBin":[]}}' \
-            cargo test local_file_ -- --nocapture
+            node ../../scripts/ci/build-cache.mjs rust command-core -- cargo test local_file_ -- --nocapture
           local_file_status=$?
           TAURI_CONFIG='{"bundle":{"externalBin":[]}}' \
-            cargo test native_ -- --nocapture
+            node ../../scripts/ci/build-cache.mjs rust command-core -- cargo test native_ -- --nocapture
           native_status=$?
           set -e
           finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -118,6 +124,7 @@ jobs:
             receipt: 'hotm-tauri-local-file-command-core',
             issue: 'Fortemi/HotM#283',
             command: 'TAURI_CONFIG={"bundle":{"externalBin":[]}} cargo test local_file_ -- --nocapture && TAURI_CONFIG={"bundle":{"externalBin":[]}} cargo test native_ -- --nocapture',
+            cache_wrapper: 'scripts/ci/build-cache.mjs rust command-core',
             status: Number(status) === 0 ? 'passed' : 'failed',
             exit_code: Number(status),
             started_at: startedAt,
@@ -195,7 +202,7 @@ jobs:
           fi
           mkdir -p ../test-results/live-tauri-full-v1-receipt
           TAURI_CONFIG='{"bundle":{"externalBin":[]}}' \
-            cargo test \
+            node ../../scripts/ci/build-cache.mjs rust live-receipt -- cargo test --locked --message-format=json-render-diagnostics \
               tests::live_fortemi_tauri_local_file_full_v1_recovery_receipt \
               -- --ignored --exact --nocapture
           (cd .. && npm run verify:live-tauri-full-v1-receipt -- \
@@ -236,7 +243,7 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           cd ui
-          npx tauri build
+          node ../scripts/ci/build-cache.mjs tauri -- npx tauri build --verbose
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v3
@@ -246,3 +253,12 @@ jobs:
             ui/src-tauri/target/release/bundle/**/*.deb
             ui/src-tauri/target/release/bundle/**/*.AppImage
           if-no-files-found: warn
+
+      - name: Upload cache command telemetry
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: hotm-cache-build-tauri
+          path: ui/test-results/build-cache/*.json
+          if-no-files-found: warn
+          retention-days: 14

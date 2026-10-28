@@ -18,6 +18,7 @@ on:
     branches: [main, develop]
     paths:
       - 'ui/**'
+      - 'scripts/ci/*build-cache*'
       - 'agent-proxy/**'
       - 'scripts/ci/mutsu-build-lock.sh'
       - 'scripts/ci/test-mutsu-build-lock.sh'
@@ -49,6 +50,7 @@ on:
     branches: [main]
     paths:
       - 'ui/**'
+      - 'scripts/ci/*build-cache*'
       - 'agent-proxy/**'
       - 'scripts/ci/mutsu-build-lock.sh'
       - 'scripts/ci/test-mutsu-build-lock.sh'
@@ -96,6 +98,9 @@ on:
         type: boolean
 
 env:
+  # Set only on a trusted runner with an isolated persistent mount (see docs/sops/build-cache.md).
+  HOTM_CACHE_ROOT: ${{ vars.HOTM_CACHE_ROOT }}
+  HOTM_CACHE_COLD: ${{ vars.HOTM_CACHE_COLD }}
   GITEA_REGISTRY: git.integrolabs.net
   GHCR_REGISTRY: ghcr.io
   IMAGE_NAME: fortemi/hotm-ui
@@ -121,10 +126,11 @@ jobs:
 
       - name: Install dependencies
         working-directory: ui
-        run: npm ci
+        run: node ../scripts/ci/build-cache.mjs npm -- npm ci
 
       - name: Verify mutsu heavyweight-build lock
         run: |
+          node --test scripts/ci/test-build-cache.mjs
           scripts/ci/test-mutsu-build-lock.sh
           scripts/ci/verify-mutsu-workflows.sh
 
@@ -186,6 +192,16 @@ jobs:
         run: npx @cyclonedx/cyclonedx-npm --output-file sbom.json
 
   # ─── Always: Agent Proxy Quality Gate ──────────────────────────────
+
+      - name: Upload cache command telemetry
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: hotm-cache-quality-gate
+          path: ui/test-results/build-cache/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
   agent-proxy-quality-gate:
     name: Agent Proxy Quality Gate
     runs-on: node-20
@@ -242,8 +258,7 @@ jobs:
       - name: Clean install UI dependencies
         working-directory: ui
         run: |
-          rm -rf node_modules
-          npm ci
+          node ../scripts/ci/build-cache.mjs npm -- npm ci
 
       - name: Install Playwright Chromium
         working-directory: ui
@@ -295,6 +310,16 @@ jobs:
           retention-days: 30
 
   # ─── Manual: publish live Fortemi browser asset receipt ───────────
+
+      - name: Upload cache command telemetry
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: hotm-cache-mocked-playwright-ci
+          path: ui/test-results/build-cache/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
   live-asset-receipt:
     name: Live Asset Browser Receipt
     runs-on: ubuntu-latest
@@ -313,7 +338,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: ui
-        run: npm ci
+        run: node ../scripts/ci/build-cache.mjs npm -- npm ci
 
       - name: Install Playwright Chromium
         working-directory: ui
@@ -421,6 +446,16 @@ jobs:
 
   # ─── Publish agent-proxy release image → Gitea + GHCR ─────────────
   # HotM UI Docker is handled by publish-hotm-ui-image.yml
+
+      - name: Upload cache command telemetry
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: hotm-cache-live-asset-receipt
+          path: ui/test-results/build-cache/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
   publish-release:
     name: Publish Agent-Proxy Release Image
     runs-on: ubuntu-22.04
