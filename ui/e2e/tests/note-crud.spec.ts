@@ -404,7 +404,8 @@ test.describe('Note CRUD Operations', () => {
     );
     await expect(draft).toHaveValue('# Failing Note\n\nThis should remain a draft.');
     await expect(noteButton(page, 'Failing Note')).toHaveCount(0);
-    expect(state.createdPayloads).toHaveLength(4);
+    // POST is never retried (HotM#338): one failed create is one request.
+    expect(state.createdPayloads).toHaveLength(1);
     for (const payload of state.createdPayloads) {
       expect(payload).toMatchObject({
         content: '# Failing Note\n\nThis should remain a draft.',

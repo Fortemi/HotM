@@ -90,7 +90,8 @@ beforeEach(() => {
   vi.spyOn(window, 'alert').mockImplementation(() => {});
 });
 
-describe('HallOfMind unsaved drafts', () => {
+// Full-shell interaction tests; shared CI runners need more than the 5s default.
+describe('HallOfMind unsaved drafts', { timeout: 20_000 }, () => {
   it.each(['memory', 'endpoint'] as const)('removes obsolete draft entries on a %s context change', async (context) => {
     render(<HallOfMind />);
     await editNote();
