@@ -78,6 +78,7 @@ import {
 import { api, NoteFull, NoteSummary } from "@/services/api";
 import { realtimeEventBus, type RealtimeEvent } from "@/services/realtimeEventBus";
 import { api as coreApi } from "@/api";
+import { getDataContextRevision, subscribeDataContextChanges } from "@/api/data-context";
 import { MEMORY_CHANGED_EVENT, getActiveMemory } from "@/api/memory-context";
 import type { NoteConceptSummary } from "@/api/types";
 import { extractTitleFromContent } from "@/lib/note-content";
@@ -240,6 +241,37 @@ export function HallOfMind() {
   const [revisedContent, setRevisedContent] = useState("");
   const [editingRevised, setEditingRevised] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  // Drafts live only in this mounted editor and are isolated by data context.
+  const noteDrafts = useRef(new Map<string, {
+    content: string;
+    revisedContent: string;
+    editingRevised: boolean;
+    originalDirty: boolean;
+    revisedDirty: boolean;
+  }>());
+  const selectedNoteId = useRef<string | null>(null);
+  const draftKey = (noteId: string) => `${getDataContextRevision()}:${noteId}`;
+  const removeNoteDrafts = useCallback((noteId: string) => {
+    for (const key of noteDrafts.current.keys()) {
+      if (key.slice(key.indexOf(":") + 1) === noteId) noteDrafts.current.delete(key);
+    }
+  }, []);
+  useEffect(() => subscribeDataContextChanges(() => {
+    const prefix = `${getDataContextRevision()}:`;
+    for (const key of noteDrafts.current.keys()) {
+      if (!key.startsWith(prefix)) noteDrafts.current.delete(key);
+    }
+  }), []);
+  const openNote = useCallback((note: Note | null) => {
+    const sameNote = selectedNoteId.current === note?.id;
+    selectedNoteId.current = note?.id ?? null;
+    const draft = note ? noteDrafts.current.get(draftKey(note.id)) : undefined;
+    setSelectedNote(note);
+    setNoteContent(draft?.content ?? note?.content ?? "");
+    setRevisedContent(draft?.revisedContent ?? (note?.revised_content || note?.content || ""));
+    setEditingRevised(previous => draft?.editingRevised ?? (sameNote ? previous : false));
+    setHasUnsavedChanges(Boolean(draft));
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchMode, setSearchMode] = useState<"local" | "fts" | "semantic" | "hybrid">("local");
   const [pendingSearchQuery, setPendingSearchQuery] = useState("");
@@ -371,9 +403,7 @@ export function HallOfMind() {
     const handleMemoryChanged = () => {
       setActiveMemoryName(getActiveMemory());
       void loadMemoryRoutingState();
-      setSelectedNote(null);
-      setNoteContent("");
-      setRevisedContent("");
+      openNote(null);
       loadExistingNotes();
     };
 
@@ -536,9 +566,7 @@ export function HallOfMind() {
         if (event.state.noteId) {
           const note = notes.find(n => n.id === event.state.noteId);
           if (note) {
-            setSelectedNote(note);
-            setNoteContent(note.content);
-            setRevisedContent(note.revised_content || note.content);
+            openNote(note);
           }
         }
         if (event.state.tab) {
@@ -716,8 +744,7 @@ export function HallOfMind() {
               return next;
             });
           }
-          setSelectedNote(simpleNote);
-          setRevisedContent(simpleNote.revised_content || simpleNote.content);
+          if (selectedNoteId.current === noteId) openNote(simpleNote);
           await refreshSelectedNoteMetadata(noteId);
         }
 
@@ -784,6 +811,7 @@ export function HallOfMind() {
       }
       setNotes((prev) => prev.filter((n) => n.id !== noteId));
       savedNotes.current.delete(noteId);
+      removeNoteDrafts(noteId);
       metadataCache.current.delete(noteId);
       const existingTimeout = notificationTimeouts.current.get(noteId);
       if (existingTimeout) {
@@ -798,9 +826,7 @@ export function HallOfMind() {
       setNotesTotalCount((prev) => Math.max(0, prev - 1));
       setNotesOffset((prev) => Math.max(0, prev - 1));
       if (selectedNote?.id === noteId) {
-        setSelectedNote(null);
-        setNoteContent("");
-        setRevisedContent("");
+        openNote(null);
         setSelectedNoteConceptTags([]);
         setSelectedNoteProvenance(null);
       }
@@ -1087,8 +1113,7 @@ export function HallOfMind() {
       if (selectedNote) {
         const updatedSelected = simpleNotes.find((n) => n.id === selectedNote.id);
         if (updatedSelected) {
-          setSelectedNote(updatedSelected);
-          setNoteContent(updatedSelected.content);
+          if (selectedNoteId.current === updatedSelected.id) openNote(updatedSelected);
         }
       }
 
@@ -1202,10 +1227,8 @@ export function HallOfMind() {
       setNotes((prev) => [simpleNote, ...prev]);
       setNotesTotalCount((prev) => prev + 1);
       setNotesOffset((prev) => prev + 1);
-      setSelectedNote(simpleNote);
-      setNoteContent(simpleNote.content);
+      openNote(simpleNote);
       setNewNoteContent("");
-      setHasUnsavedChanges(false);
       
       // Refresh the notes list to ensure sync
       await loadExistingNotes();
@@ -1261,14 +1284,12 @@ export function HallOfMind() {
   };
 
   const selectNoteFromNavigator = async (note: Note) => {
-    setSelectedNote(note);
-    setNoteContent(note.content);
-    setRevisedContent(note.revised_content || note.content);
-    setEditingRevised(false);
-    setHasUnsavedChanges(false);
+    openNote(note);
+    const contextRevision = getDataContextRevision();
 
     try {
       const freshNote = await api.getNote(note.id);
+      if (getDataContextRevision() !== contextRevision) return;
       const updatedNote = {
         id: freshNote.note.id,
         title: freshNote.note.title || freshNote.original.content.split('\n')[0].substring(0, 50) || "Untitled",
@@ -1284,9 +1305,7 @@ export function HallOfMind() {
       };
 
       setNotes(prev => prev.map(n => n.id === updatedNote.id ? updatedNote : n));
-      setSelectedNote(updatedNote);
-      setNoteContent(updatedNote.content);
-      setRevisedContent(updatedNote.revised_content || updatedNote.content);
+      if (selectedNoteId.current === note.id) openNote(updatedNote);
 
       savedNotes.current.set(freshNote.note.id, freshNote);
 
@@ -1299,10 +1318,7 @@ export function HallOfMind() {
   const handleEditNote = (noteId: string) => {
     const note = notes.find(n => n.id === noteId);
     if (note) {
-      setSelectedNote(note);
-      setNoteContent(note.content);
-      setRevisedContent(note.revised_content || note.content);
-      setEditingRevised(false);
+      openNote(note);
       // Switch to the Edit tab
       setActiveTab("edit");
     }
@@ -1311,7 +1327,7 @@ export function HallOfMind() {
   const handleViewMetadata = (noteId: string) => {
     const note = notes.find(n => n.id === noteId);
     if (note) {
-      setSelectedNote(note);
+      openNote(note);
       // Switch to metadata tab
       setActiveTab("metadata");
     }
@@ -1320,7 +1336,7 @@ export function HallOfMind() {
   const handleRegenerateAI = async (noteId: string) => {
     const note = notes.find(n => n.id === noteId);
     if (note) {
-      setSelectedNote(note);
+      openNote(note);
       await regenerateAI();
     }
   };
@@ -1343,12 +1359,11 @@ export function HallOfMind() {
       // Remove from local state
       setNotes(prev => prev.filter(n => n.id !== noteToDelete.id));
       savedNotes.current.delete(noteToDelete.id);
+      removeNoteDrafts(noteToDelete.id);
       
       // Clear selection if this was the selected note
-      if (selectedNote?.id === noteToDelete.id) {
-        setSelectedNote(null);
-        setNoteContent("");
-        setRevisedContent("");
+      if (selectedNoteId.current === noteToDelete.id) {
+        openNote(null);
       }
       
       console.log("Note deleted:", noteToDelete.id);
@@ -1421,6 +1436,7 @@ export function HallOfMind() {
       return;
     }
     
+    const key = draftKey(selectedNote.id);
     const contentToSave = editingRevised ? revisedContent : noteContent;
     const rationale = editingRevised ? "Edit AI-enhanced version" : "Manual edit";
     
@@ -1436,29 +1452,25 @@ export function HallOfMind() {
         await api.updateOriginalContent(selectedNote.id, contentToSave);
       }
       
-      // Update local state based on what was edited
-      const updatedNotes = notes.map(note => 
-        note.id === selectedNote.id 
-          ? { 
-              ...note, 
-              content: editingRevised ? note.content : contentToSave,
-              revised_content: editingRevised ? contentToSave : note.revised_content,
-              updatedAt: new Date().toISOString() 
-            }
-          : note
-      );
-      setNotes(updatedNotes);
-      
-      // Update the selected note too
-      setSelectedNote({
+      const updatedNote = {
         ...selectedNote,
         content: editingRevised ? selectedNote.content : contentToSave,
         revised_content: editingRevised ? contentToSave : selectedNote.revised_content,
-        updatedAt: new Date().toISOString()
-      });
-      
+        updatedAt: new Date().toISOString(),
+      };
+      setNotes(prev => prev.map(note => note.id === updatedNote.id ? updatedNote : note));
+      const draft = noteDrafts.current.get(key);
+      if (draft) {
+        const next = { ...draft };
+        if (editingRevised && draft.revisedContent === contentToSave) next.revisedDirty = false;
+        if (!editingRevised && draft.content === contentToSave) next.originalDirty = false;
+        if (next.originalDirty || next.revisedDirty) noteDrafts.current.set(key, next);
+        else noteDrafts.current.delete(key);
+      }
+      if (selectedNoteId.current === selectedNote.id && key === draftKey(selectedNote.id)) {
+        openNote(updatedNote);
+      }
       console.log(`Note ${editingRevised ? 'revised' : 'original'} content saved successfully to server`);
-      setHasUnsavedChanges(false);
     } catch (error) {
       console.error("Failed to save note:", error);
       alert("Failed to save note. Check if the server is running.");
@@ -1588,9 +1600,7 @@ export function HallOfMind() {
       };
 
       setNotes((prev) => prev.map((note) => (note.id === noteId ? refreshedSimpleNote : note)));
-      setSelectedNote(refreshedSimpleNote);
-      setNoteContent(refreshedSimpleNote.content);
-      setRevisedContent(refreshedSimpleNote.revised_content || refreshedSimpleNote.content);
+      if (selectedNoteId.current === noteId) openNote(refreshedSimpleNote);
 
       try {
         const concepts = await coreApi.concepts.getNoteConcepts(noteId);
@@ -2296,11 +2306,7 @@ export function HallOfMind() {
                   isSearching={isSearching}
                   searchResults={searchResults.slice(0, 5)}
                   onSelectNote={(note) => {
-                    setSelectedNote(note);
-                    setNoteContent(note.content);
-                    setRevisedContent(note.revised_content || note.content);
-                    setEditingRevised(false);
-                    setHasUnsavedChanges(false);
+                    openNote(note);
                     setSearchQuery("");
                     setShowSearchResults(false);
                   }}
@@ -2369,9 +2375,7 @@ export function HallOfMind() {
                 onNoteSelect={(noteId) => {
                   const note = notes.find(n => n.id === noteId);
                   if (note) {
-                    setSelectedNote(note);
-                    setNoteContent(note.content);
-                    setRevisedContent(note.revised_content || note.content);
+                    openNote(note);
                     setCurrentView("notes");
                   }
                 }}
@@ -2397,9 +2401,7 @@ export function HallOfMind() {
                 onNoteSelect={(noteId) => {
                   const note = notes.find(n => n.id === noteId);
                   if (note) {
-                    setSelectedNote(note);
-                    setNoteContent(note.content);
-                    setRevisedContent(note.revised_content || note.content);
+                    openNote(note);
                     setCurrentView("notes");
                   }
                 }}
@@ -2409,9 +2411,7 @@ export function HallOfMind() {
                 onNoteSelect={(noteId) => {
                   const note = notes.find(n => n.id === noteId);
                   if (note) {
-                    setSelectedNote(note);
-                    setNoteContent(note.content);
-                    setRevisedContent(note.revised_content || note.content);
+                    openNote(note);
                     setCurrentView("notes");
                   }
                 }}
@@ -2448,9 +2448,7 @@ export function HallOfMind() {
                         revised_model: freshNote.revised ? freshNote.revised.model : null
                       };
                       setNotes(prev => prev.map(n => n.id === updatedNote.id ? updatedNote : n));
-                      setSelectedNote(updatedNote);
-                      setNoteContent(updatedNote.content);
-                      setRevisedContent(updatedNote.revised_content || updatedNote.content);
+                      if (selectedNoteId.current === updatedNote.id) openNote(updatedNote);
                     } catch (error) {
                       console.error("Failed to refresh note after version restore:", error);
                     }
@@ -2472,7 +2470,7 @@ export function HallOfMind() {
                 onSelectResult={(noteId) => {
                   const note = notes.find((n) => n.id === noteId);
                   if (note) {
-                    setSelectedNote(note);
+                    void selectNoteFromNavigator(note);
                     setCurrentView("notes");
                   }
                 }}
@@ -2501,15 +2499,13 @@ export function HallOfMind() {
                       revised_model: fullNote.revised?.model ?? null,
                     };
                     savedNotes.current.set(fullNote.note.id, fullNote);
-                    setSelectedNote(simpleNote);
-                    setNoteContent(simpleNote.content);
-                    setRevisedContent(simpleNote.revised_content || simpleNote.content);
+                    openNote(simpleNote);
                     setCurrentView("notes");
                   } catch (err) {
                     console.error(`[AgentPanel] Failed to fetch note ${noteId}:`, err);
                     // Navigate anyway with minimal data so the click isn't silent.
                     // The note view will show the ID; the user can retry manually.
-                    setSelectedNote({
+                    openNote({
                       id: noteId,
                       title: noteId.slice(0, 8) + "…",
                       content: "",
@@ -2522,8 +2518,6 @@ export function HallOfMind() {
                       ai_generated_title: null,
                       revised_model: null,
                     });
-                    setNoteContent("");
-                    setRevisedContent("");
                     setCurrentView("notes");
                   }
                 }}
@@ -2802,6 +2796,8 @@ export function HallOfMind() {
                                     className="h-11"
                                     onClick={() => {
                                       setEditingRevised(true);
+                                      const draft = noteDrafts.current.get(draftKey(selectedNote.id));
+                                      if (draft) draft.editingRevised = true;
                                       if (!revisedContent && selectedNote.revised_content) {
                                         setRevisedContent(selectedNote.revised_content);
                                       }
@@ -2814,7 +2810,11 @@ export function HallOfMind() {
                                     variant={!editingRevised ? "default" : "outline"}
                                     size="sm"
                                     className="h-11"
-                                    onClick={() => setEditingRevised(false)}
+                                    onClick={() => {
+                                      setEditingRevised(false);
+                                      const draft = noteDrafts.current.get(draftKey(selectedNote.id));
+                                      if (draft) draft.editingRevised = false;
+                                    }}
                                   >
                                     <Edit3 className="h-4 w-4 mr-1" />
                                     Edit Original
@@ -2834,6 +2834,15 @@ export function HallOfMind() {
                                   } else {
                                     setNoteContent(value);
                                   }
+                                  const key = draftKey(selectedNote.id);
+                                  const previous = noteDrafts.current.get(key);
+                                  noteDrafts.current.set(key, {
+                                    content: editingRevised ? noteContent : value,
+                                    revisedContent: editingRevised ? value : revisedContent,
+                                    editingRevised,
+                                    originalDirty: !editingRevised || Boolean(previous?.originalDirty),
+                                    revisedDirty: editingRevised || Boolean(previous?.revisedDirty),
+                                  });
                                   setHasUnsavedChanges(true);
                                 }}
                                 height={500}
@@ -3047,10 +3056,7 @@ export function HallOfMind() {
                                       return prev;
                                     });
 
-                                    setSelectedNote(simpleNote);
-                                    setNoteContent(simpleNote.content);
-                                    setRevisedContent(simpleNote.revised_content || simpleNote.content);
-                                    setHasUnsavedChanges(false);
+                                    openNote(simpleNote);
                                     savedNotes.current.set(linkedNote.note.id, linkedNote);
                                   } catch (error) {
                                     console.error("Failed to load linked note:", error);
@@ -3086,10 +3092,7 @@ export function HallOfMind() {
                                       return prev;
                                     });
 
-                                    setSelectedNote(simpleNote);
-                                    setNoteContent(simpleNote.content);
-                                    setRevisedContent(simpleNote.revised_content || simpleNote.content);
-                                    setHasUnsavedChanges(false);
+                                    openNote(simpleNote);
                                     savedNotes.current.set(linkedNote.note.id, linkedNote);
                                   } catch (error) {
                                     console.error("Failed to load linked note:", error);

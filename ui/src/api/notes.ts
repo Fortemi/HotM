@@ -267,7 +267,7 @@ export function createNotesApi(client: ApiClient) {
         throw new Error('Note ID is required');
       }
 
-      await client.delete(`/notes/${noteId}`);
+      await client.delete(`/notes/${noteId}`, undefined, undefined, { idempotent: true });
     },
 
     /**
@@ -329,7 +329,9 @@ export function createNotesApi(client: ApiClient) {
         const updatedTags = Array.from(nextTags);
         const response = await client.put<{ tags?: string[] } | string[] | null>(
           `/notes/${noteId}/tags`,
-          { tags: updatedTags }
+          { tags: updatedTags },
+          undefined,
+          { idempotent: true }
         );
 
         if (!response) {

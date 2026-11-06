@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createApiClient } from '../client';
-import { ApiError, ContractDecodeError, NetworkError } from '../errors';
+import { AccessDeniedError, ApiError, ContractDecodeError, NetworkError } from '../errors';
 import { clearActiveMemory, setActiveMemory } from '../memory-context';
 
 // Mock fetch globally
@@ -409,6 +409,108 @@ describe('API Client', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
       expect(result).toEqual({ success: true });
     }, 30000);
+  });
+
+  describe('write safety', () => {
+    beforeEach(() => {
+      mockFetch.mockReset();
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it.each(['post', 'patch', 'put', 'delete'] as const)('attempts %s only once on network failure', async (method) => {
+      mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(client[method]('/notes/123')).rejects.toBeInstanceOf(NetworkError);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['post', 'patch', 'put', 'delete'] as const)('attempts %s only once on server failure', async (method) => {
+      mockFetch.mockResolvedValue(new Response(null, { status: 503, statusText: 'Unavailable' }));
+      await expect(client[method]('/notes/123')).rejects.toBeInstanceOf(ApiError);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['put', 'delete'] as const)('retries %s only with explicit idempotency opt-in', async (method) => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const result = method === 'put'
+        ? client.put('/notes/123', {}, undefined, { idempotent: true })
+        : client.delete('/notes/123', undefined, undefined, { idempotent: true });
+      await vi.runAllTimersAsync();
+      await expect(result).resolves.toBeNull();
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['put', 'delete'] as const)('does not retry %s without opt-in even when a second delivery would succeed', async (method) => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      await expect(client[method]('/notes/123')).rejects.toBeInstanceOf(NetworkError);
+      await vi.runAllTimersAsync();
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['patch', 'put'] as const)('maps %s SecurityError to AccessDeniedError after one attempt', async (method) => {
+      const denial = Object.assign(new Error('Bridge denied access'), { name: 'SecurityError' });
+      mockFetch.mockRejectedValueOnce(denial)
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      // Even an opted-in PUT must never retry a policy denial.
+      const result = method === 'put'
+        ? client.put('/notes/123', {}, undefined, { idempotent: true })
+        : client.patch('/notes/123', {});
+      const error = await result.catch(error => error);
+      expect(error).toBeInstanceOf(AccessDeniedError);
+      if (!(error instanceof AccessDeniedError)) throw error;
+      expect(error.originalError).toBe(denial);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['requireMutation', 'patch', 'put'] as const)('maps SecurityError from the mutation gate through %s without fetching or retrying', async (method) => {
+      const denial = Object.assign(new Error('Gate denied access'), { name: 'SecurityError' });
+      const gate = vi.fn().mockRejectedValue(denial);
+      client.setMutationGate(gate);
+      const result = method === 'requireMutation'
+        ? client.requireMutation('PATCH', '/notes/123')
+        : client[method]('/notes/123', {});
+      const error = await result.catch(error => error);
+      expect(error).toBeInstanceOf(AccessDeniedError);
+      if (!(error instanceof AccessDeniedError)) throw error;
+      expect(error.originalError).toBe(denial);
+      expect(gate).toHaveBeenCalledTimes(1);
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('still retries GET network failures three times', async () => {
+      mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+      const result = expect(client.get('/notes')).rejects.toBeInstanceOf(NetworkError);
+      await vi.runAllTimersAsync();
+      await result;
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([
+      new DOMException('Bridge denied access', 'SecurityError'),
+      Object.assign(new Error('Bridge denied access'), { name: 'SecurityError' }),
+    ])('does not retry GET security denials (%s)', async (denial) => {
+      mockFetch.mockRejectedValue(denial);
+      const error = await client.get('/notes').catch(error => error);
+      expect(error).toBeInstanceOf(AccessDeniedError);
+      if (!(error instanceof AccessDeniedError)) throw error;
+      expect(error.message).toMatch(/access denied.*security policy/i);
+      expect(error.originalError).toBe(denial);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('surfaces text-fetch security denials as AccessDeniedError', async () => {
+      mockFetch.mockRejectedValue(new DOMException('Bridge denied access', 'SecurityError'));
+      await expect(client.getText('/export')).rejects.toBeInstanceOf(AccessDeniedError);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('Custom headers', () => {

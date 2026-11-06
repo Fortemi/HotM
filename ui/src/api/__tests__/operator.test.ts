@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../errors';
+import { AccessDeniedError, ApiError } from '../errors';
 import {
   createOperatorApi,
   OPERATOR_ACTION_OPERATIONS,
@@ -295,6 +295,17 @@ describe('operator API', () => {
     });
     expect(JSON.stringify(snapshot)).not.toContain('raw-secret-error');
     expect(JSON.stringify(snapshot)).not.toContain('do-not-render');
+  });
+
+  it('classifies bridge policy denials as unauthorized and not retryable', async () => {
+    const { api, services } = harness();
+    services.archives.list.mockRejectedValue(new AccessDeniedError(new Error('private policy detail')));
+    const snapshot = await api.loadSnapshot();
+    expect(snapshot.state).toBe('partial');
+    expect(snapshot.diagnostics.find(item => item.domain === 'archives')).toMatchObject({
+      state: 'unauthorized', retryable: false, metrics: [],
+    });
+    expect(JSON.stringify(snapshot)).not.toContain('private policy detail');
   });
 
   it('aggregates fully unauthorized operational probes independently of compatibility metadata', async () => {

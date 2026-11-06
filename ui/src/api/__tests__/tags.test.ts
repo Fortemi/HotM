@@ -162,6 +162,12 @@ describe('Tags API', () => {
   });
 
   describe('rename', () => {
+    it('opts the full-set rename fallback into safe retries', async () => {
+      vi.mocked(mockClient.patch).mockRejectedValueOnce(new Error('Unsupported'));
+      vi.mocked(mockClient.get).mockResolvedValueOnce({ notes: [{ id: '123', tags: ['keep', 'old'] }] });
+      await tagsApi.rename('old', 'new');
+      expect(mockClient.put).toHaveBeenCalledWith('/notes/123/tags', { tags: ['keep', 'new'] }, undefined, { idempotent: true });
+    });
     it('renames an existing tag', async () => {
       const mockResponse = { name: 'renamed' };
       vi.mocked(mockClient.patch).mockResolvedValueOnce(mockResponse);
@@ -188,12 +194,18 @@ describe('Tags API', () => {
   });
 
   describe('delete', () => {
+    it('opts the full-set removal fallback into safe retries', async () => {
+      vi.mocked(mockClient.delete).mockRejectedValueOnce(new Error('Unsupported'));
+      vi.mocked(mockClient.get).mockResolvedValueOnce({ notes: [{ id: '123', tags: ['keep', 'old'] }] });
+      await tagsApi.delete('old');
+      expect(mockClient.put).toHaveBeenCalledWith('/notes/123/tags', { tags: ['keep'] }, undefined, { idempotent: true });
+    });
     it('deletes a tag', async () => {
       vi.mocked(mockClient.delete).mockResolvedValueOnce(null);
 
       await tagsApi.delete('obsolete');
 
-      expect(mockClient.delete).toHaveBeenCalledWith('/tags/obsolete');
+      expect(mockClient.delete).toHaveBeenCalledWith('/tags/obsolete', undefined, undefined, { idempotent: true });
     });
 
     it('throws error for empty tag name', async () => {

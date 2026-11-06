@@ -256,7 +256,7 @@ describe('Notes API', () => {
 
       await notesApi.delete('123');
 
-      expect(mockClient.delete).toHaveBeenCalledWith('/notes/123');
+      expect(mockClient.delete).toHaveBeenCalledWith('/notes/123', undefined, undefined, { idempotent: true });
     });
 
     it('throws error for invalid note ID', async () => {
@@ -277,6 +277,13 @@ describe('Notes API', () => {
   });
 
   describe('updateTags', () => {
+    it('opts the full-set PUT fallback into safe retries', async () => {
+      vi.mocked(mockClient.patch).mockRejectedValueOnce(new Error('Unsupported'));
+      vi.mocked(mockClient.get).mockResolvedValueOnce({ tags: ['keep', 'old'] });
+      vi.mocked(mockClient.put).mockResolvedValueOnce(null);
+      await expect(notesApi.updateTags('123', { add: ['new'], remove: ['old'] })).resolves.toEqual(['keep', 'new']);
+      expect(mockClient.put).toHaveBeenCalledWith('/notes/123/tags', { tags: ['keep', 'new'] }, undefined, { idempotent: true });
+    });
     it('adds and removes tags', async () => {
       const mockResponse = { tags: ['work', 'new'] };
       vi.mocked(mockClient.patch).mockResolvedValueOnce(mockResponse);

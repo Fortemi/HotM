@@ -197,6 +197,7 @@ export type {
 // Export error classes
 export {
   ApiError,
+  AccessDeniedError,
   NetworkError,
   ValidationError,
   NotFoundError,
@@ -320,7 +321,7 @@ export {
 } from './auth-context';
 
 // Export types for the API modules
-export type { ApiClient } from './client';
+export type { ApiClient, RetryOptions } from './client';
 export type { NotesApi } from './notes';
 export type { SearchApi } from './search';
 export type { TagsApi } from './tags';

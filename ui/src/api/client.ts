@@ -3,14 +3,19 @@
  * Handles requests, retries, and error handling
  */
 
-import { ApiError, ContractDecodeError, NetworkError } from './errors';
+import { AccessDeniedError, ApiError, ContractDecodeError, NetworkError } from './errors';
 import { captureDataContext, ContextChangedError } from './data-context';
 import { getAuthorizationHeader } from './auth-context';
 import { getActiveMemory, getMemoryRoutingHeaderName } from './memory-context';
 import { getTauriFetch } from '@/lib/tauri';
 
-interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+export interface RetryOptions {
+  /** Explicitly allow retries for an idempotent PUT or DELETE. */
+  idempotent?: boolean;
+}
+
+interface RequestOptions extends RetryOptions {
+  method?: 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
   body?: unknown;
   params?: Record<string, string>;
@@ -158,15 +163,19 @@ export function createApiClient(baseUrl: string) {
       headers = {},
       body,
       params,
-      retryAttempts = 3,
+      retryAttempts: requestedRetries = 3,
+      idempotent = false,
       retryDelay = 1000,
       maxResponseBytes = DEFAULT_MAX_JSON_RESPONSE_BYTES,
       acceptedResponseStatuses = [],
     } = options;
 
+    const retryAttempts = method === 'GET' || method === 'HEAD' || ((method === 'PUT' || method === 'DELETE') && idempotent)
+      ? requestedRetries
+      : 0;
     const context = captureDataContext();
     try {
-      if (method !== 'GET') {
+      if (method !== 'GET' && method !== 'HEAD') {
         await requireMutation(method, path);
       }
       context.assertCurrent();
@@ -219,11 +228,16 @@ export function createApiClient(baseUrl: string) {
             throw error;
           }
 
+          if (method === 'HEAD') return null as T;
           const decoded = await readBoundedJson<T>(response, path, maxResponseBytes);
           context.assertCurrent();
           return decoded;
         } catch (error) {
           context.assertCurrent();
+          if (error && typeof error === 'object' && 'name' in error && error.name === 'SecurityError') {
+            throw new AccessDeniedError(error as Error);
+          }
+          if (error instanceof AccessDeniedError) throw error;
           // Network errors or fetch failures
           if (error instanceof ApiError || error instanceof ContractDecodeError || error instanceof ContextChangedError) {
             throw error;
@@ -256,6 +270,12 @@ export function createApiClient(baseUrl: string) {
     try {
       if (mutationGate) await mutationGate({ method, path });
       context.assertCurrent();
+    } catch (error) {
+      context.assertCurrent();
+      if (error && typeof error === 'object' && 'name' in error && error.name === 'SecurityError') {
+        throw new AccessDeniedError(error as Error);
+      }
+      throw error;
     } finally {
       context.close();
     }
@@ -287,7 +307,10 @@ export function createApiClient(baseUrl: string) {
         return decoded;
       } catch (error) {
         context.assertCurrent();
-        if (error instanceof ApiError || error instanceof ContractDecodeError || error instanceof ContextChangedError) throw error;
+        if (error && typeof error === 'object' && 'name' in error && error.name === 'SecurityError') {
+          throw new AccessDeniedError(error as Error);
+        }
+        if (error instanceof AccessDeniedError || error instanceof ApiError || error instanceof ContractDecodeError || error instanceof ContextChangedError) throw error;
         throw new NetworkError(error as Error);
       }
     } finally {
@@ -349,17 +372,19 @@ export function createApiClient(baseUrl: string) {
     async put<T>(
       path: string,
       body?: unknown,
-      headers?: Record<string, string>
+      headers?: Record<string, string>,
+      options: RetryOptions = {},
     ): Promise<T> {
-      return request<T>(path, { method: 'PUT', body, headers });
+      return request<T>(path, { method: 'PUT', body, headers, ...options });
     },
 
     async delete<T>(
       path: string,
       headers?: Record<string, string>,
       params?: Record<string, string>,
+      options: RetryOptions = {},
     ): Promise<T> {
-      return request<T>(path, { method: 'DELETE', headers, params });
+      return request<T>(path, { method: 'DELETE', headers, params, ...options });
     },
   };
 }

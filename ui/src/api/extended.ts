@@ -461,7 +461,7 @@ export function createExtendedApi(client: ApiClient) {
 
       await client.put(`/notes/${noteId}/tags`, {
         tags: Array.from(tags),
-      });
+      }, undefined, { idempotent: true });
 
       return {
         id: label,
@@ -483,7 +483,7 @@ export function createExtendedApi(client: ApiClient) {
 
       await client.put(`/notes/${noteId}/tags`, {
         tags,
-      });
+      }, undefined, { idempotent: true });
     },
 
     // ============================================================

@@ -1,4 +1,4 @@
-import { ApiError, ContractDecodeError, NetworkError } from './errors';
+import { AccessDeniedError, ApiError, ContractDecodeError, NetworkError } from './errors';
 import { SystemCompatibilityContractError } from './systemCompatibility';
 
 export { ContractDecodeError } from './errors';
@@ -19,6 +19,9 @@ export interface CoreOperationFailure {
 }
 
 export function decodeCoreOperationFailure(error: unknown): CoreOperationFailure {
+  if (error instanceof AccessDeniedError) {
+    return { kind: 'forbidden', message: 'Access denied by the browser or fetch bridge security policy.', retryable: false };
+  }
   if (error instanceof SystemCompatibilityContractError) {
     return { kind: 'incompatible', message: 'Server compatibility admission failed.', retryable: false };
   }

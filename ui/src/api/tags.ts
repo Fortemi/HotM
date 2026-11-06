@@ -134,7 +134,7 @@ export function createTagsApi(client: ApiClient) {
           existing.add(trimmedNewName);
           await client.put(`/notes/${note.id}/tags`, {
             tags: Array.from(existing),
-          });
+          }, undefined, { idempotent: true });
         }
         return { name: trimmedNewName };
       }
@@ -151,7 +151,7 @@ export function createTagsApi(client: ApiClient) {
       }
 
       try {
-        await client.delete(`/tags/${trimmedName}`);
+        await client.delete(`/tags/${trimmedName}`, undefined, undefined, { idempotent: true });
       } catch {
         // Fallback: remove tag from all notes.
         const notes = await listNotesByTag(trimmedName);
@@ -159,7 +159,7 @@ export function createTagsApi(client: ApiClient) {
           const nextTags = (note.tags ?? []).filter((tag) => tag !== trimmedName);
           await client.put(`/notes/${note.id}/tags`, {
             tags: nextTags,
-          });
+          }, undefined, { idempotent: true });
         }
       }
     },

@@ -1,4 +1,4 @@
-import { ApiError, NetworkError } from './errors';
+import { AccessDeniedError, ApiError, NetworkError } from './errors';
 import { getServerRoot, type ApiClient } from './client';
 import { getAuthorizationHeader } from './auth-context';
 import type { ArchivesApi } from './archives';
@@ -60,6 +60,7 @@ export interface OperatorDiagnostic {
   metrics: OperatorMetric[];
   operationIds: string[];
   truncated?: boolean;
+  retryable?: boolean;
 }
 
 export interface OperatorSnapshot {
@@ -317,6 +318,7 @@ function safeState(value: unknown, allowed: readonly string[]): string {
 }
 
 function classifyError(error: unknown): OperatorDiagnosticState {
+  if (error instanceof AccessDeniedError) return 'unauthorized';
   if (error instanceof SystemCompatibilityContractError) return 'incompatible';
   if (error instanceof ApiError) {
     if (error.statusCode === 401 || error.statusCode === 403) return 'unauthorized';
@@ -891,6 +893,7 @@ export function createOperatorApi(
           domain: 'compatibility',
           label: 'Compatibility',
           state: classifyError(error),
+          ...(error instanceof AccessDeniedError ? { retryable: false } : {}),
           metrics: [],
           operationIds: ['system_compatibility'],
         };
@@ -920,6 +923,7 @@ export function createOperatorApi(
             domain: probe.domain,
             label: probe.label,
             state: classifyError(error),
+            ...(error instanceof AccessDeniedError ? { retryable: false } : {}),
             metrics: [],
             operationIds: probe.operations.map((item) => item.operationId),
           };

@@ -34,6 +34,15 @@ export class NetworkError extends Error {
   }
 }
 
+/** Browser or fetch-bridge policy denied access before a response was available. */
+export class AccessDeniedError extends Error {
+  constructor(public readonly originalError: Error) {
+    super('Access denied by the browser or fetch bridge security policy.');
+    this.name = 'AccessDeniedError';
+    Object.setPrototypeOf(this, AccessDeniedError.prototype);
+  }
+}
+
 export class ContractDecodeError extends Error {
   constructor(
     public readonly operationId: string,
