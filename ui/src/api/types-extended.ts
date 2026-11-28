@@ -1321,8 +1321,24 @@ export interface ChatResponse {
 /**
  * Model metadata returned by GET /chat/models
  */
+export type ChatModelKind = 'chat' | 'embedding';
+
+/** Where a model's context_window came from. Only config/provider are confirmed runtime values. */
+export type ChatContextWindowSource =
+  | 'config'
+  | 'provider'
+  | 'registry'
+  | 'provider_training_estimate'
+  | 'default'
+  | 'unknown';
+
 export interface ChatModelInfo {
+  /** Canonical slug: bare for the default provider, provider-qualified (`openai:gpt-4o`) otherwise. */
   model: string;
+  /** Absent on older servers; fall back to context_window > 0 to identify chat models. */
+  kind?: ChatModelKind;
+  /** Absent on older servers; treated as confirmed when absent. */
+  context_window_source?: ChatContextWindowSource;
   context_window: number;
   max_output_tokens: number;
   supports_thinking: boolean;

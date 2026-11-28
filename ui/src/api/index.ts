@@ -191,6 +191,8 @@ export type {
   ChatRequest,
   ChatResponse,
   ChatModelInfo,
+  ChatModelKind,
+  ChatContextWindowSource,
   ChatModelsResponse,
 } from './types-extended';
 

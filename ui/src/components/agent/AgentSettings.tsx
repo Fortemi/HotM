@@ -33,6 +33,8 @@ import {
 } from './providers';
 import { useAgentConfig } from './useAgentConfig';
 import { useChatModels } from './useChatModels';
+import { useNormalizedModelSelection } from './useNormalizedModelSelection';
+import { isDefaultSelection } from './model-slugs';
 import { api } from '@/api';
 import { getAuthorizationHeader } from '@/api/auth-context';
 import { getActiveMemory, getMemoryRoutingHeaderName } from '@/api/memory-context';
@@ -83,6 +85,7 @@ export function AgentSettings({ onClose }: AgentSettingsProps) {
   const { config, setConfig, resetConfig } = useAgentConfig();
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const { models, defaultModel, isLoading: modelsLoading, error: modelsError, refresh: refreshModels } = useChatModels(config.provider);
+  useNormalizedModelSelection(config, setConfig, models);
 
   const handleProviderChange = (provider: string) => {
     const p = provider as AgentProvider;
@@ -216,7 +219,7 @@ export function AgentSettings({ onClose }: AgentSettingsProps) {
           {isFortemi && models.length > 0 ? (
             <>
               <Select
-                value={config.model ?? '__default__'}
+                value={isDefaultSelection(config.model, defaultModel) ? '__default__' : config.model}
                 onValueChange={(v) => handleModelChange(v === '__default__' ? '' : v)}
               >
                 <SelectTrigger>

@@ -62,10 +62,15 @@ vi.mock('../ChatInput', () => ({
   ),
 }));
 
+const chatModelsState = vi.hoisted(() => ({
+  models: [] as Array<Record<string, unknown>>,
+  defaultModel: undefined as string | undefined,
+}));
+
 vi.mock('../useChatModels', () => ({
   useChatModels: () => ({
-    models: [],
-    defaultModel: undefined,
+    models: chatModelsState.models,
+    defaultModel: chatModelsState.defaultModel,
     isLoading: false,
     error: undefined,
     refresh: vi.fn(),
@@ -96,6 +101,51 @@ vi.mock('../ConfirmationCard', () => ({
 describe('AgentPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    chatModelsState.models = [];
+    chatModelsState.defaultModel = undefined;
+  });
+
+  describe('context meter estimate', () => {
+    const modelWith = (source?: string) => ({
+      model: 'llama3.2',
+      kind: 'chat',
+      ...(source ? { context_window_source: source } : {}),
+      context_window: 8192,
+      max_output_tokens: 2048,
+      supports_thinking: false,
+      thinking_type: 'none',
+      speed_tok_s: 0,
+      parameter_size: '3B',
+      family: 'llama',
+    });
+
+    it.each(['registry', 'provider_training_estimate', 'default', 'unknown'])(
+      'marks the meter as estimated when the window source is %s',
+      (source) => {
+        chatModelsState.models = [modelWith(source)];
+        render(<AgentPanel />);
+        const meter = screen.getByRole('meter');
+        expect(meter).toHaveAttribute('aria-label', 'Context window utilization (estimated)');
+        expect(meter.textContent).toMatch(/^~\d+%/);
+      },
+    );
+
+    it.each(['config', 'provider'])(
+      'shows a confirmed meter when the window source is %s',
+      (source) => {
+        chatModelsState.models = [modelWith(source)];
+        render(<AgentPanel />);
+        const meter = screen.getByRole('meter');
+        expect(meter).toHaveAttribute('aria-label', 'Context window utilization');
+        expect(meter.textContent).toMatch(/^\d+%/);
+      },
+    );
+
+    it('does not flag older servers that omit context_window_source', () => {
+      chatModelsState.models = [modelWith()];
+      render(<AgentPanel />);
+      expect(screen.getByRole('meter')).toHaveAttribute('aria-label', 'Context window utilization');
+    });
   });
 
   it('renders the header with agent title and model badge', () => {

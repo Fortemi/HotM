@@ -23,6 +23,8 @@ import { useAgentChat } from "./useAgentChat";
 import { useAgentConfig } from "./useAgentConfig";
 import { useAgentPrivileges } from "./useAgentPrivileges";
 import { useChatModels } from "./useChatModels";
+import { useNormalizedModelSelection } from "./useNormalizedModelSelection";
+import { isDefaultSelection } from "./model-slugs";
 import { useContextTracking } from "./useContextTracking";
 import { buildSystemPrompt } from "./system-prompt";
 import { ChatMessage } from "./ChatMessage";
@@ -80,6 +82,7 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
   const [autoFocusKey, setAutoFocusKey] = useState(0);
 
   const { models, defaultModel } = useChatModels(config.provider);
+  useNormalizedModelSelection(config, setConfig, models);
 
   const sessionManager = useSessionManager({
     provider: config.provider,
@@ -218,6 +221,11 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
   const activeModel = config.model ?? defaultModel;
   const activeModelInfo = models.find(m => m.model === activeModel);
   const contextWindow = activeModelInfo?.context_window;
+  // Only config/provider are confirmed runtime windows; anything else is an estimate.
+  const contextWindowEstimated =
+    activeModelInfo?.context_window_source !== undefined &&
+    activeModelInfo.context_window_source !== 'config' &&
+    activeModelInfo.context_window_source !== 'provider';
 
   const contextBreakdown = useContextTracking({
     systemPrompt: buildSystemPrompt(context),
@@ -269,7 +277,7 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
           <h2 className="text-lg font-semibold">Agent</h2>
           {models.length > 0 ? (
             <Select
-              value={config.model ?? '__default__'}
+              value={isDefaultSelection(config.model, defaultModel) ? '__default__' : config.model}
               onValueChange={(v) => setConfig({ model: v === '__default__' ? undefined : v })}
             >
               <SelectTrigger className="h-7 w-auto max-w-[180px] gap-1 border-0 bg-secondary px-2 text-xs font-normal">
@@ -301,7 +309,9 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
             <ModeIcon className="h-3.5 w-3.5" />
             {mode}
           </Button>
-          {contextBreakdown && <ContextBar breakdown={contextBreakdown} />}
+          {contextBreakdown && (
+            <ContextBar breakdown={contextBreakdown} estimated={contextWindowEstimated} />
+          )}
         </div>
         <div className="flex items-center gap-1">
           {canCompact && (
