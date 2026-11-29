@@ -45,13 +45,14 @@ describe('normalizeModelSelection', () => {
     expect(normalizeModelSelection('granite', models)).toBe('llamacpp:granite');
   });
 
-  it('falls back to the default when the bare id is ambiguous', () => {
+  it('keeps the stored id when the bare id is ambiguous', () => {
     const ambiguous = [model('ollama:x'), model('llamacpp:x')];
-    expect(normalizeModelSelection('x', ambiguous)).toBeUndefined();
+    expect(normalizeModelSelection('x', ambiguous)).toBe('x');
   });
 
-  it('falls back to the default when the id is no longer listed', () => {
-    expect(normalizeModelSelection('gone-model', models)).toBeUndefined();
+  it('keeps a stored id that the (possibly incomplete) list omits', () => {
+    expect(normalizeModelSelection('gone-model', models)).toBe('gone-model');
+    expect(normalizeModelSelection('openai:gpt-4o', models)).toBe('openai:gpt-4o');
   });
 
   it('prefers an exact match over a qualified model-part match', () => {

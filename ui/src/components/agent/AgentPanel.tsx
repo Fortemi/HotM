@@ -221,11 +221,11 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
   const activeModel = config.model ?? defaultModel;
   const activeModelInfo = models.find(m => m.model === activeModel);
   const contextWindow = activeModelInfo?.context_window;
-  // Only config/provider are confirmed runtime windows; anything else is an estimate.
+  // Only config/provider are confirmed runtime windows; anything else,
+  // including an omitted source (older Core), is an estimate.
   const contextWindowEstimated =
-    activeModelInfo?.context_window_source !== undefined &&
-    activeModelInfo.context_window_source !== 'config' &&
-    activeModelInfo.context_window_source !== 'provider';
+    activeModelInfo?.context_window_source !== 'config' &&
+    activeModelInfo?.context_window_source !== 'provider';
 
   const contextBreakdown = useContextTracking({
     systemPrompt: buildSystemPrompt(context),

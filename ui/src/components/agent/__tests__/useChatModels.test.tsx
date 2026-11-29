@@ -130,6 +130,25 @@ describe('useChatModels', () => {
       expect(mockGetModels).toHaveBeenCalledTimes(2);
     });
 
+    it('honours a refresh issued while a fetch is in flight with one follow-up fetch', async () => {
+      let resolveFirst!: (v: unknown) => void;
+      mockGetModels.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }));
+      mockGetModels.mockResolvedValueOnce({ models: [chat('a'), chat('b')], default_model: 'a' });
+      const panel = renderHook(() => useChatModels('fortemi'));
+      await waitFor(() => expect(mockGetModels).toHaveBeenCalledTimes(1));
+
+      // Repeated refreshes during the fetch coalesce into a single follow-up.
+      act(() => panel.result.current.refresh());
+      act(() => panel.result.current.refresh());
+      expect(mockGetModels).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveFirst({ models: [chat('a')], default_model: 'a' });
+      });
+      await waitFor(() => expect(panel.result.current.models).toHaveLength(2));
+      expect(mockGetModels).toHaveBeenCalledTimes(2);
+    });
+
     it('refetches on a fresh mount once all consumers have unmounted', async () => {
       mockGetModels.mockResolvedValue({ models: [chat('a')], default_model: 'a' });
       const first = renderHook(() => useChatModels('fortemi'));
@@ -156,10 +175,12 @@ describe('useNormalizedModelSelection', () => {
     expect(setConfig).toHaveBeenCalledWith({ model: 'ollama:llama3.2' });
   });
 
-  it('clears an unresolvable stored id to the server default', () => {
+  it('never clears an unresolvable or ambiguous stored id', () => {
     const setConfig = vi.fn();
     renderHook(() => useNormalizedModelSelection(config('gone'), setConfig, models));
-    expect(setConfig).toHaveBeenCalledWith({ model: undefined });
+    const ambiguous = [chat('ollama:x'), chat('llamacpp:x')];
+    renderHook(() => useNormalizedModelSelection(config('x'), setConfig, ambiguous));
+    expect(setConfig).not.toHaveBeenCalled();
   });
 
   it('leaves a canonical selection alone', () => {

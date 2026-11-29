@@ -34,8 +34,10 @@ export function slugModelPart(slug: string): string {
  * - An exact canonical slug match is kept.
  * - A bare id that matches exactly one qualified slug's model part migrates to
  *   that slug.
- * - Anything else (unknown, or ambiguous across providers) falls back to the
- *   server default (undefined).
+ * - Anything else (absent from the list, or ambiguous across providers) is kept
+ *   untouched. The catalog can be incomplete (older Core lists only discovered
+ *   Ollama models, and the UI hides zero-window models), so omission is not
+ *   proof that a stored selection is invalid and never triggers a fallback.
  *
  * With no models loaded the stored value is returned untouched, so a failed or
  * pending fetch never discards the user's selection.
@@ -47,7 +49,7 @@ export function normalizeModelSelection(
   if (!stored || models.length === 0) return stored;
   if (models.some((m) => m.model === stored)) return stored;
   const matches = models.filter((m) => slugModelPart(m.model) === stored);
-  return matches.length === 1 ? matches[0].model : undefined;
+  return matches.length === 1 ? matches[0].model : stored;
 }
 
 /** True when the selection is unset or is the server's canonical default slug. */

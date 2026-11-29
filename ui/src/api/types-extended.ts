@@ -1337,7 +1337,7 @@ export interface ChatModelInfo {
   model: string;
   /** Absent on older servers; fall back to context_window > 0 to identify chat models. */
   kind?: ChatModelKind;
-  /** Absent on older servers; treated as confirmed when absent. */
+  /** Absent on older servers; an absent source is treated as an estimate (only config/provider are confirmed). */
   context_window_source?: ChatContextWindowSource;
   context_window: number;
   max_output_tokens: number;

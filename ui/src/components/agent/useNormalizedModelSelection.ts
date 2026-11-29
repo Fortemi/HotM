@@ -1,7 +1,7 @@
 /**
  * useNormalizedModelSelection — migrates a persisted model id to the canonical
- * slug the server now returns (bare id -> provider-qualified slug), or clears
- * it to the server default when it no longer resolves uniquely.
+ * slug the server now returns (bare id -> provider-qualified slug) when the
+ * alias is proven unique. Any other stored value is left as is.
  */
 
 import { useEffect } from 'react';
@@ -18,6 +18,6 @@ export function useNormalizedModelSelection(
   useEffect(() => {
     if (config.provider !== 'fortemi' || !stored) return;
     const normalized = normalizeModelSelection(stored, models);
-    if (normalized !== stored) setConfig({ model: normalized });
+    if (normalized !== undefined && normalized !== stored) setConfig({ model: normalized });
   }, [config.provider, stored, models, setConfig]);
 }

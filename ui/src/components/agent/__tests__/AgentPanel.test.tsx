@@ -141,10 +141,12 @@ describe('AgentPanel', () => {
       },
     );
 
-    it('does not flag older servers that omit context_window_source', () => {
+    it('marks the meter as estimated when an older server omits context_window_source', () => {
       chatModelsState.models = [modelWith()];
       render(<AgentPanel />);
-      expect(screen.getByRole('meter')).toHaveAttribute('aria-label', 'Context window utilization');
+      const meter = screen.getByRole('meter');
+      expect(meter).toHaveAttribute('aria-label', 'Context window utilization (estimated)');
+      expect(meter.textContent).toMatch(/^~\d+%/);
     });
   });
 

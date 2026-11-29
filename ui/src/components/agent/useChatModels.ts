@@ -7,7 +7,8 @@
  * The result is shared: every mounted consumer (AgentPanel, AgentSettings)
  * reads one module-level store, so concurrent consumers trigger a single
  * request. The store is cleared when the last consumer unmounts, so a fresh
- * mount still refetches, and refresh() refetches for all consumers.
+ * mount still refetches, and refresh() refetches for all consumers (a refresh during an in-flight
+ * fetch queues a single follow-up fetch).
  */
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
@@ -42,6 +43,8 @@ const EMPTY_STATE: ModelsState = {
 
 let state: ModelsState = EMPTY_STATE;
 let inFlight = false;
+/** An explicit refresh arrived during a fetch; run exactly one follow-up when it ends. */
+let refreshQueued = false;
 /** Bumped on reset so a fetch started before the last consumer left is ignored. */
 let generation = 0;
 const listeners = new Set<() => void>();
@@ -58,6 +61,7 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size === 0) {
       generation += 1;
       inFlight = false;
+      refreshQueued = false;
       state = EMPTY_STATE;
     }
   };
@@ -96,7 +100,13 @@ async function fetchModels(): Promise<void> {
       settled: true,
     });
   } finally {
-    if (gen === generation) inFlight = false;
+    if (gen === generation) {
+      inFlight = false;
+      if (refreshQueued) {
+        refreshQueued = false;
+        void fetchModels();
+      }
+    }
   }
 }
 
@@ -118,7 +128,9 @@ export function useChatModels(provider: AgentProvider): UseChatModelsReturn {
   }, [enabled]);
 
   const refresh = useCallback(() => {
-    if (enabled && !inFlight) void fetchModels();
+    if (!enabled) return;
+    if (inFlight) refreshQueued = true;
+    else void fetchModels();
   }, [enabled]);
 
   if (!enabled) {
