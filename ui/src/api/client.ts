@@ -7,7 +7,7 @@ import { AccessDeniedError, ApiError, ContractDecodeError, NetworkError } from '
 import { captureDataContext, ContextChangedError } from './data-context';
 import { getAuthorizationHeader } from './auth-context';
 import { getActiveMemory, getMemoryRoutingHeaderName } from './memory-context';
-import { getTauriFetch } from '@/lib/tauri';
+import { getTauriFetch, markHostBudgeted } from '@/lib/tauri';
 
 export interface RetryOptions {
   /** Explicitly allow retries for an idempotent PUT or DELETE. */
@@ -201,6 +201,7 @@ export function createApiClient(baseUrl: string) {
       : 0;
     const context = captureDataContext();
     const linked = linkSignals(context.signal, callerSignal);
+    if (callerSignal) markHostBudgeted(linked.signal);
     const assertLive = (): void => {
       if (callerSignal?.aborted) throw abortError();
       context.assertCurrent();

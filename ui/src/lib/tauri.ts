@@ -189,6 +189,74 @@ export function getTauriFetch(): typeof globalThis.fetch {
   return _tauriFetch || globalThis.fetch;
 }
 
+
+/** Maximum physical host fetches outstanding for callers that supply an AbortSignal. */
+export const HOST_CANCELLABLE_CONCURRENCY = 4;
+
+const budgetedSignals = new WeakSet<AbortSignal>();
+
+/**
+ * Opt a request signal into the shared host budget below. The API client marks
+ * the signals of requests whose caller supplied an AbortSignal; its internal
+ * per-request context signal is not marked, so ordinary calls are unaffected.
+ */
+export function markHostBudgeted(signal: AbortSignal): AbortSignal {
+  budgetedSignals.add(signal);
+  return signal;
+}
+
+function hostAbortError(): Error {
+  const error = new Error("The request was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+/**
+ * Cancellation for host-adapter fetches.
+ *
+ * `HotmHostAdapter.network.fetch` accepts no AbortSignal (and an AbortSignal is
+ * not structured-cloneable, so it is deliberately not forwarded to a
+ * postMessage host). Limitation: the host operation itself cannot be cancelled.
+ * Callers that pass `init.signal` therefore get a prompt AbortError, but the
+ * physical host call keeps running until the host settles it. To keep the
+ * outstanding host work bounded, every request whose signal is marked with
+ * markHostBudgeted holds one slot
+ * of a shared budget (HOST_CANCELLABLE_CONCURRENCY) that is released only when
+ * the host call physically settles, never on logical cancellation. The budget
+ * lives as long as the adapter (so across load pools and refreshes). Other
+ * requests are not counted or delayed, but still reject promptly on abort.
+ */
+function createCancellableHostBudget(limit: number) {
+  let held = 0;
+  const waiters: Array<() => void> = [];
+  const release = () => {
+    const next = waiters.shift();
+    if (next) next();
+    else held--;
+  };
+  const acquire = (signal: AbortSignal): Promise<void> => {
+    if (signal.aborted) return Promise.reject(hostAbortError());
+    if (held < limit) {
+      held++;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      const grant = () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const i = waiters.indexOf(grant);
+        if (i >= 0) waiters.splice(i, 1);
+        reject(hostAbortError());
+      };
+      waiters.push(grant);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  };
+  return { acquire, release };
+}
+
 /**
  * Build a `fetch` implementation that routes through the host adapter.
  * Handles both regular HTTP (`network.fetch`) and SSE (`network.sse.connect`)
@@ -201,6 +269,7 @@ export function getTauriFetch(): typeof globalThis.fetch {
  * present, which avoids this synthetic stream entirely.
  */
 function makeAdapterFetch(adapter: HotmHostAdapter): typeof globalThis.fetch {
+  const hostBudget = createCancellableHostBudget(HOST_CANCELLABLE_CONCURRENCY);
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string"
@@ -301,12 +370,38 @@ function makeAdapterFetch(adapter: HotmHostAdapter): typeof globalThis.fetch {
       bodyB64 = btoa(binary);
     }
 
-    const r = await adapter.network.fetch({
-      url,
-      method,
-      headers,
-      ...(bodyB64 ? { body_b64: bodyB64 } : {}),
-    });
+    const signal = init?.signal ?? undefined;
+    if (signal?.aborted) throw hostAbortError();
+    const budgeted = !!signal && budgetedSignals.has(signal);
+    if (signal && budgeted) await hostBudget.acquire(signal);
+    let hostCall: ReturnType<typeof adapter.network.fetch>;
+    try {
+      hostCall = adapter.network.fetch({
+        url,
+        method,
+        headers,
+        ...(bodyB64 ? { body_b64: bodyB64 } : {}),
+      });
+    } catch (error) {
+      if (budgeted) hostBudget.release();
+      throw error;
+    }
+    if (budgeted) {
+      // Release on physical settlement only; a late rejection is handled here.
+      const release = () => hostBudget.release();
+      hostCall.then(release, release);
+    }
+    const r = signal
+      ? await new Promise<Awaited<typeof hostCall>>((resolve, reject) => {
+          const onAbort = () => reject(hostAbortError());
+          if (signal.aborted) return onAbort();
+          signal.addEventListener("abort", onAbort, { once: true });
+          hostCall.then(
+            (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+            (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+          );
+        })
+      : await hostCall;
 
     const bodyBytes = r.body_b64
       ? Uint8Array.from(atob(r.body_b64), (c) => c.charCodeAt(0))

@@ -3,7 +3,7 @@ import { createApiClient } from '../client';
 import { setApiBearerToken, setActiveTenantId } from '../auth-context';
 import { setActiveMemory } from '../memory-context';
 
-vi.mock('@/lib/tauri', () => ({ getTauriFetch: () => globalThis.fetch }));
+vi.mock('@/lib/tauri', () => ({ getTauriFetch: () => globalThis.fetch, markHostBudgeted: (s: AbortSignal) => s }));
 const fetchMock = vi.fn();
 function deferred<T>() {
   let resolve!: (value: T) => void;
