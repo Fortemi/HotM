@@ -34,7 +34,7 @@ import {
 import { useAgentConfig } from './useAgentConfig';
 import { useChatModels } from './useChatModels';
 import { useNormalizedModelSelection } from './useNormalizedModelSelection';
-import { isDefaultSelection } from './model-slugs';
+import { isDefaultSelection, unlistedSelection } from './model-slugs';
 import { api } from '@/api';
 import { getAuthorizationHeader } from '@/api/auth-context';
 import { getActiveMemory, getMemoryRoutingHeaderName } from '@/api/memory-context';
@@ -150,6 +150,7 @@ export function AgentSettings({ onClose }: AgentSettingsProps) {
   // Resolve the effective model for display
   const effectiveModel = config.model ?? defaultModel ?? DEFAULT_MODELS[config.provider];
   const isFortemi = config.provider === 'fortemi';
+  const unlisted = unlistedSelection(config.model, defaultModel, models);
 
   return (
     <div className="flex h-full flex-col">
@@ -229,6 +230,11 @@ export function AgentSettings({ onClose }: AgentSettingsProps) {
                   <SelectItem value="__default__">
                     <span className="text-muted-foreground">Use server default ({defaultModel})</span>
                   </SelectItem>
+                  {unlisted && (
+                    <SelectItem value={unlisted}>
+                      {unlisted} (not in server list)
+                    </SelectItem>
+                  )}
                   {models.map((m) => (
                     <SelectItem key={m.model} value={m.model}>
                       <div className="flex items-center gap-2">

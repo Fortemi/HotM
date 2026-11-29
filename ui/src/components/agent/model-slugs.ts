@@ -52,6 +52,20 @@ export function normalizeModelSelection(
   return matches.length === 1 ? matches[0].model : stored;
 }
 
+/**
+ * The stored selection when it is a real choice that the discovered list does
+ * not contain (so a Select has no matching item and would render blank).
+ * Undefined for unset, default, or listed selections.
+ */
+export function unlistedSelection(
+  selected: string | undefined,
+  defaultModel: string | undefined,
+  models: ChatModelInfo[],
+): string | undefined {
+  if (!selected || isDefaultSelection(selected, defaultModel)) return undefined;
+  return models.some((m) => m.model === selected) ? undefined : selected;
+}
+
 /** True when the selection is unset or is the server's canonical default slug. */
 export function isDefaultSelection(
   selected: string | undefined,

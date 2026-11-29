@@ -24,7 +24,7 @@ import { useAgentConfig } from "./useAgentConfig";
 import { useAgentPrivileges } from "./useAgentPrivileges";
 import { useChatModels } from "./useChatModels";
 import { useNormalizedModelSelection } from "./useNormalizedModelSelection";
-import { isDefaultSelection } from "./model-slugs";
+import { isDefaultSelection, unlistedSelection } from "./model-slugs";
 import { useContextTracking } from "./useContextTracking";
 import { buildSystemPrompt } from "./system-prompt";
 import { ChatMessage } from "./ChatMessage";
@@ -227,6 +227,8 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
     activeModelInfo?.context_window_source !== 'config' &&
     activeModelInfo?.context_window_source !== 'provider';
 
+  const unlisted = unlistedSelection(config.model, defaultModel, models);
+
   const contextBreakdown = useContextTracking({
     systemPrompt: buildSystemPrompt(context),
     messages,
@@ -287,6 +289,11 @@ export function AgentPanel({ context, onNoteClick }: AgentPanelProps) {
                 <SelectItem value="__default__">
                   <span className="text-muted-foreground">{defaultModel} (default)</span>
                 </SelectItem>
+                {unlisted && (
+                  <SelectItem value={unlisted}>
+                    {unlisted} (not in server list)
+                  </SelectItem>
+                )}
                 {models.map((m) => (
                   <SelectItem key={m.model} value={m.model}>
                     {m.model}
