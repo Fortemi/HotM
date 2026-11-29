@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2026.11.1] - 2026-11-29
+
+### Added
+
+- Follow Core's chat-model `kind`, `context_window_source` and provider-qualified
+  slugs. The agent panel and settings share one model fetch, and the context meter
+  shows estimated windows as estimates. Servers that omit `kind` keep the earlier
+  `context_window > 0` filter. Stored selections the server list omits are kept and
+  labelled "(not in server list)"; only a proven unique bare-id alias migrates to
+  its qualified slug.
+- Bind the realtime stream tenant from the verified `/api/v1/me` identity when the
+  server reports no token tenant context (external OIDC, PAT; Fortemi#1207). Only
+  envelopes for that tenant are delivered, live and on replay.
+- Serve the interface in an explicit static mode while workspace services are
+  offline, with honest empty states. The published `hotm-ui` image runs
+  unprivileged on port 8080 with runtime `env-config.js` served `no-store` (#325).
+
+### Changed
+
+- The packaged Fortemi sidecar is pinned to immutable Fortemi `v2026.11.2`
+  (`89f2c86cd12f493d7666c304591bc71c9783b8fe`) for Linux x86_64, Linux arm64,
+  macOS arm64 and macOS x86_64 (previously `v2026.9.10`).
+- POST and PATCH requests are never retried. PUT and DELETE retry only when the
+  caller marks them idempotent. Access-denied responses fail at once (#338).
+
 ### Security
 
 - Update the UI test toolchain (`vitest`, `@vitest/coverage-v8`, `@vitest/ui` and
@@ -16,14 +41,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   withdrew the advisory on 2026-10-23 and `npm audit` no longer reports it; the
   expired entry failed the UI Quality Gate's exception-policy test. The UI
   allowlist is now empty.
+- Update agent-proxy dependencies flagged by the release audit (Zod 4.6.7,
+  body-parser 1.20.9, undici 6.29.1, Vitest 4.1.12, Vite 8.2.4, `qs` 6.16.1). The
+  UI also moves to Vite 7.3.7, undici 6.29.1 and Zod 4.6.7. Both audits pass (#326,
+  #327, #306, #239).
+- Keep Vault CI credentials out of child-process arguments, with a fake-child argv
+  regression in the UI quality job (#328).
 
 ### Fixed
 
+- Switching notes no longer discards unsaved edits. Each open note keeps an
+  in-memory draft per data context, and stale fetches for a note that is no
+  longer open are ignored (#339).
+- The graph explorer no longer crashes when a node's concepts or provenance return
+  403. Enrichment runs at most four requests at a time and treats 403/404 as
+  absent. It surfaces 401 promptly, cancels in-flight requests on unmount or
+  reload, and never lets a superseded load change the root note (#343).
+- Repair the mobile sidebar widths and keep desktop positioning off mobile sheets.
 - Preserve Fortemi event `archive_name` and `archive_schema`, match canonical
-  archive schemas with admitted single-tenant legacy name/schema fallback;
-  reject hosted tenantless metadata and block external OIDC/PAT realtime with
-  a clear status until Fortemi exposes verified tenant identity (#322; Fortemi#1204).
-  Hosted tenant filtering and `Last-Event-ID` replay remain enforced.
+  archive schemas with admitted single-tenant legacy name/schema fallback, and
+  reject hosted tenantless metadata (#322; Fortemi#1204). External OIDC/PAT
+  realtime is admitted once the verified `/api/v1/me` tenant is bound (see
+  Added). Hosted tenant filtering and `Last-Event-ID` replay remain enforced.
 - Admit Fortemi external OIDC and single-tenant OAuth compatibility metadata in
   both UI and agent-proxy (#321; Fortemi/fortemi#1203). External OIDC requires
   verifier contract `3.0.0` or `4.0.0`, profile `rust-node-jwt-v1`, an HTTPS
@@ -39,6 +78,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   archives, legacy envelopes, hosted mismatches, and replay through mocked streams.
 - Pin the four Fortemi-owned auth fixtures and their source revision; cover each
   mode, malformed discovery metadata, hosted tuple rejection, and proxy caching.
+
+### CI and build
+
+- Route the UI audit through `scripts/ci/npm-audit-gate.mjs`, which reconciles
+  npm's exit status, counts and finding nodes with the lockfile and accepts only
+  exact pinned exceptions.
+- Verify UI registry absence before publication, retain sanitized publish
+  diagnostics, provision Python for the registry gate tests, and bind the UI
+  builder swap policy to an owned systemd scope (#329).
+- Reuse bounded npm, Cargo and image caches; cache failures stay optional
+  (Fortemi#1309).
 
 ## [2026.9.6] - 2026-09-19
 
