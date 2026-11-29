@@ -13,26 +13,25 @@ counts at the requested threshold before exceptions apply. Expired exceptions,
 artifact mismatches, malformed reports, audit service failures, and other
 high/critical findings fail the gate.
 
-## GHSA-vfj7-8cjw-p6xm — braces 3.0.3
+## Active exceptions
 
-- **Advisory:** https://github.com/advisories/GHSA-vfj7-8cjw-p6xm
-- **Component:** UI build tooling; `node_modules/braces` only.
-- **Pinned artifact:** `https://registry.npmjs.org/braces/-/braces-3.0.3.tgz`;
-  version and SHA-512 integrity must exactly match `audit-exceptions.json`.
-- **Accepted:** 2026-10-14. **Expires:** 2026-11-14 (00:00 UTC).
-- **Reason:** The registry's latest `braces` is 3.0.3, and the advisory lists no
-  patched version. npm's suggested remediation migrates Tailwind CSS 3 to 4,
-  which requires a separate configuration and styling migration.
-- **Exposure and mitigation:** `npm ls braces --all` traces this dependency to
-  Tailwind's Chokidar and Micromatch/Fast-glob build/watch tooling. The content
-  patterns in `ui/tailwind.config.js` are repository-owned, fixed globs. User note
-  content does not configure them. Build only reviewed repository configuration;
-  the deployed SPA contains generated CSS and does not execute these Node tools.
-- **Follow-up:** Check for a patched registry release before expiry and remove
-  the exception when remediation is available. Git dependencies and local patched
-  packages are not permitted substitutes.
+None. `audit-exceptions.json` contains an empty list, so every high or critical
+UI finding blocks the gate.
 
-The remaining low-severity KaTeX advisory is below the workflow's high threshold;
-it is not allowlisted. Its remediation requires leaving the current 0.16 API
+## Retired exceptions
+
+### GHSA-vfj7-8cjw-p6xm — braces 3.0.3 (retired 2026-11-29)
+
+- **Accepted:** 2026-10-14. **Expired:** 2026-11-14 (00:00 UTC).
+- **Retirement reason:** GitHub withdrew the advisory on 2026-10-23
+  (`withdrawn_at: 2026-10-23T12:53:02Z`; summary now "Withdrawn Advisory"), and
+  `npm audit` no longer reports `braces`. The locked artifact is unchanged
+  (`braces` 3.0.3, the registry's latest). The expired entry failed
+  `validateExceptionPolicy` and therefore the UI Quality Gate on main `e524b427`.
+- **If the advisory is reinstated:** a new exception needs a fresh review,
+  pinned artifact, justification and expiry; this record is not a standing waiver.
+
+The remaining low-severity KaTeX and Mermaid advisories are below the workflow's high
+threshold; they are not allowlisted. Its remediation requires leaving the current 0.16 API
 line and needs separate compatibility review. Other severities keep the existing
 policy in the development process guide.

@@ -9,10 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - Update the UI test toolchain (`vitest`, `@vitest/coverage-v8`, `@vitest/ui` and
-  their `@vitest/*` dependencies) from 4.1.11 to 4.1.12 for the Vitest manual-mock
-  registration code-injection advisory, which failed the full-tree
-  `npm audit --audit-level moderate` gate (#327). Development dependencies only;
-  no runtime package changes.
+  their `@vitest/*` dependencies) from 4.1.11 to 4.1.12 for the moderate Vitest
+  manual-mock registration code-injection advisory (#327). Development
+  dependencies only; no runtime package changes.
+- Retire the expired UI audit exception for `braces` (GHSA-vfj7-8cjw-p6xm). GitHub
+  withdrew the advisory on 2026-10-23 and `npm audit` no longer reports it; the
+  expired entry failed the UI Quality Gate's exception-policy test. The UI
+  allowlist is now empty.
 
 ### Fixed
 
