@@ -34,6 +34,12 @@ import {
   type GraphNodeRecord,
 } from './graphTransforms';
 import { GraphExplorer as LegacyGraphExplorer } from './GraphExplorer';
+import {
+  EnrichmentAbortedError,
+  createFailureLogger,
+  optionalCall,
+  runBounded,
+} from './nodeEnrichment';
 
 interface GraphExplorerProps {
   className?: string;
@@ -312,7 +318,13 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
   }, []);
 
   // --- Data loading ---
+  const loadAbortRef = React.useRef<AbortController | null>(null);
   const loadGraph = React.useCallback(async () => {
+    // A newer load (or unmount) cancels any in-flight enrichment of the previous graph.
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
     if (!rootNoteId) {
       setBaseGraphData({ nodes: [], edges: [], isV1: false });
       return;
@@ -424,15 +436,25 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
         const enrichBatch = toEnrich.slice(0, MAX_ENRICH);
         const enrichIndices = new Set(enrichBatch.map((e) => e.index));
 
-        const noteDetails = await Promise.all(
-          normalized.nodes.map(async (node, i) => {
+        // Enrichment is optional: non-auth failures leave the node undecorated.
+        // 401 is rethrown so session expiry reaches the normal error/auth path.
+        const logFailure = createFailureLogger();
+        const noteDetails = await runBounded(
+          normalized.nodes,
+          async (node, i) => {
             if (!enrichIndices.has(i)) {
               return { detail: null, concepts: [] as { pref_label?: string }[] };
             }
-            const detail = await api.notes.get(node.id).catch(() => null);
-            const concepts = await api.concepts.getNoteConcepts(node.id).catch(() => []);
+            const detail = await optionalCall('note detail', () => api.notes.get(node.id), null, logFailure);
+            const concepts = await optionalCall(
+              'note concepts',
+              () => api.concepts.getNoteConcepts(node.id),
+              [] as { pref_label?: string }[],
+              logFailure,
+            );
             return { detail, concepts };
-          })
+          },
+          { signal },
         );
         enrichedNodes = normalized.nodes.map((node, index) => {
           const det = noteDetails[index];
@@ -451,6 +473,7 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
         });
       }
 
+      if (signal.aborted) return;
       setBaseGraphData({ nodes: enrichedNodes, edges: normalized.edges, isV1: normalized.isV1 });
       setGraphMeta({
         truncatedNodes: normalized.meta?.truncated_nodes,
@@ -459,11 +482,12 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
         totalCandidateEdges: normalized.meta?.total_candidate_edges,
       });
     } catch (err) {
+      if (err instanceof EnrichmentAbortedError || signal.aborted) return;
       console.error('Failed to load graph:', err);
       setError(err instanceof Error ? err.message : 'Failed to load graph');
       setBaseGraphData({ nodes: [], edges: [], isV1: false });
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [depth, maxEdgesPerNode, maxNodes, minEdgeWeight, minScore, rootNoteId, showBridgesOnly]);
 
@@ -1153,6 +1177,7 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
   // Cleanup on unmount
   React.useEffect(() => {
     return () => {
+      loadAbortRef.current?.abort();
       fa2Ref.current?.kill();
       fa2Ref.current = null;
       rendererRef.current?.kill();
