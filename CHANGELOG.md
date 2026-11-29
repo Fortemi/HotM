@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Update the UI test toolchain (`vitest`, `@vitest/coverage-v8`, `@vitest/ui` and
+  their `@vitest/*` dependencies) from 4.1.11 to 4.1.12 for the Vitest manual-mock
+  registration code-injection advisory, which failed the full-tree
+  `npm audit --audit-level moderate` gate (#327). Development dependencies only;
+  no runtime package changes.
+
 ### Fixed
 
 - Preserve Fortemi event `archive_name` and `archive_schema`, match canonical
