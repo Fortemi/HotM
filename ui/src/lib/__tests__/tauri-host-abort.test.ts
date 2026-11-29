@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '@/api/client';
-import { initTauriFetch, HOST_CANCELLABLE_CONCURRENCY } from '../tauri';
+import { initTauriFetch, getTauriFetch, markHostBudgeted, HOST_CANCELLABLE_CONCURRENCY } from '../tauri';
 import { runBounded } from '@/components/graph/nodeEnrichment';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -67,5 +67,53 @@ describe('host adapter fetch cancellation', () => {
     expect(host.hostFetch).toHaveBeenCalledTimes(6);
     host.releases.splice(0).forEach((r) => r());
     await Promise.all(calls);
+  });
+});
+
+describe('host adapter fetch: abort between slot acquisition and dispatch', () => {
+  const ok = { status: 200, body_b64: btoa('{}') };
+  async function install() {
+    const calls: Array<{ url: string; resolve: (v: unknown) => void }> = [];
+    const host = vi.fn((args: { url: string }) =>
+      new Promise((resolve) => calls.push({ url: args.url, resolve })));
+    vi.stubGlobal('__HOTM_HOST__', { network: { fetch: host, sse: { connect: vi.fn() } } });
+    await initTauriFetch();
+    return { host, calls, fetch: getTauriFetch() };
+  }
+  const raw = (fetch: typeof globalThis.fetch, url: string, c = new AbortController()) =>
+    fetch(url, { signal: markHostBudgeted(c.signal) }).then((v) => v, (e) => e);
+
+  it('does not dispatch a request aborted during immediate slot acquisition', async () => {
+    const h = await install();
+    const c = new AbortController();
+    const p = createApiClient('/api/v1').get('/notes/x', undefined, undefined, c.signal).catch((e) => e);
+    c.abort();
+    await expect(p).resolves.toMatchObject({ name: 'AbortError' });
+    expect(h.host).not.toHaveBeenCalled();
+    // The returned slot is reusable: four new requests all reach the host.
+    const next = Array.from({ length: 4 }, (_, i) => raw(h.fetch, `/next/${i}`));
+    await tick();
+    expect(h.host).toHaveBeenCalledTimes(4);
+    h.calls.splice(0).forEach((call) => call.resolve(ok));
+    await Promise.all(next);
+  });
+
+  it('does not dispatch a queued request aborted between grant and continuation', async () => {
+    const h = await install();
+    const held = Array.from({ length: 4 }, (_, i) => raw(h.fetch, `/held/${i}`));
+    await tick();
+    const c = new AbortController();
+    const queued = raw(h.fetch, '/cancelled', c);
+    await tick();
+    h.calls.shift()!.resolve(ok);
+    queueMicrotask(() => c.abort());
+    await expect(queued).resolves.toMatchObject({ name: 'AbortError' });
+    expect(h.host).toHaveBeenCalledTimes(4);
+    // The handed-off slot came back: a new request is dispatched at once.
+    const after = raw(h.fetch, '/after');
+    await tick();
+    expect(h.calls.some((call) => call.url === '/after')).toBe(true);
+    h.calls.splice(0).forEach((call) => call.resolve(ok));
+    await Promise.all([...held, after]);
   });
 });

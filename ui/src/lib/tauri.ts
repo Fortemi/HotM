@@ -222,7 +222,11 @@ function hostAbortError(): Error {
  * outstanding host work bounded, every request whose signal is marked with
  * markHostBudgeted holds one slot
  * of a shared budget (HOST_CANCELLABLE_CONCURRENCY) that is released only when
- * the host call physically settles, never on logical cancellation. The budget
+ * the host call physically settles, never on logical cancellation. Consequence:
+ * host calls that never settle keep their slots, and if all four hang, later
+ * signalled requests wait (and still reject promptly when aborted) until the
+ * host settles one; slots are never freed on a timer while work is outstanding.
+ * The budget
  * lives as long as the adapter (so across load pools and refreshes). Other
  * requests are not counted or delayed, but still reject promptly on abort.
  */
@@ -373,7 +377,16 @@ function makeAdapterFetch(adapter: HotmHostAdapter): typeof globalThis.fetch {
     const signal = init?.signal ?? undefined;
     if (signal?.aborted) throw hostAbortError();
     const budgeted = !!signal && budgetedSignals.has(signal);
-    if (signal && budgeted) await hostBudget.acquire(signal);
+    if (signal && budgeted) {
+      await hostBudget.acquire(signal);
+      // Acquisition resumes asynchronously, so the caller may have aborted in
+      // between (including on a queued handoff). Return the slot unused rather
+      // than dispatching physical host work nobody is waiting for.
+      if (signal.aborted) {
+        hostBudget.release();
+        throw hostAbortError();
+      }
+    }
     let hostCall: ReturnType<typeof adapter.network.fetch>;
     try {
       hostCall = adapter.network.fetch({
