@@ -207,10 +207,12 @@ export function createNotesApi(client: ApiClient) {
     /**
      * Get a single note by ID
      */
-    async get(noteId: string): Promise<NoteFull> {
+    async get(noteId: string, signal?: AbortSignal): Promise<NoteFull> {
       requireNoteId(noteId);
 
-      return client.get<NoteFull>(`/notes/${noteId}`);
+      return signal
+        ? client.get<NoteFull>(`/notes/${noteId}`, undefined, undefined, signal)
+        : client.get<NoteFull>(`/notes/${noteId}`);
     },
 
     /**

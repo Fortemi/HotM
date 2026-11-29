@@ -999,14 +999,14 @@ export function createConceptsApi(client: ApiClient) {
     /**
      * Get all concepts applied to a note
      */
-    async getNoteConcepts(noteId: string): Promise<Concept[]> {
+    async getNoteConcepts(noteId: string, signal?: AbortSignal): Promise<Concept[]> {
       if (!noteId || noteId.trim() === '') {
         throw new Error('Note ID is required');
       }
 
-      const response = await client.get<ConceptListResponse>(
-        `/notes/${noteId}/concepts`
-      );
+      const response = signal
+        ? await client.get<ConceptListResponse>(`/notes/${noteId}/concepts`, undefined, undefined, signal)
+        : await client.get<ConceptListResponse>(`/notes/${noteId}/concepts`);
 
       return normalizeConceptListResponse(response);
     },

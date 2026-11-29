@@ -23,6 +23,31 @@ interface RequestOptions extends RetryOptions {
   retryDelay?: number;
   maxResponseBytes?: number;
   acceptedResponseStatuses?: readonly number[];
+  /** Caller cancellation, combined with (never replacing) the data-context signal. */
+  signal?: AbortSignal;
+}
+
+function abortError(): Error {
+  const error = new Error('The request was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+/** Aborts when either input aborts. `dispose` detaches the listener from the caller signal. */
+function linkSignals(context: AbortSignal, external?: AbortSignal) {
+  if (!external) return { signal: context, dispose: () => undefined };
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (context.aborted || external.aborted) abort();
+  context.addEventListener('abort', abort, { once: true });
+  external.addEventListener('abort', abort, { once: true });
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      context.removeEventListener('abort', abort);
+      external.removeEventListener('abort', abort);
+    },
+  };
 }
 
 interface TextResponseOptions {
@@ -168,17 +193,24 @@ export function createApiClient(baseUrl: string) {
       retryDelay = 1000,
       maxResponseBytes = DEFAULT_MAX_JSON_RESPONSE_BYTES,
       acceptedResponseStatuses = [],
+      signal: callerSignal,
     } = options;
 
     const retryAttempts = method === 'GET' || method === 'HEAD' || ((method === 'PUT' || method === 'DELETE') && idempotent)
       ? requestedRetries
       : 0;
     const context = captureDataContext();
+    const linked = linkSignals(context.signal, callerSignal);
+    const assertLive = (): void => {
+      if (callerSignal?.aborted) throw abortError();
+      context.assertCurrent();
+    };
     try {
+      if (callerSignal?.aborted) throw abortError();
       if (method !== 'GET' && method !== 'HEAD') {
         await requireMutation(method, path);
       }
-      context.assertCurrent();
+      assertLive();
 
       const url = buildUrl(normalizedBaseUrl, path, params);
       const requestHeaders = { ...defaultHeaders, ...getAuthorizationHeader(), ...headers };
@@ -192,15 +224,15 @@ export function createApiClient(baseUrl: string) {
       // Initial attempt + retries
       for (let attempt = 0; attempt <= retryAttempts; attempt++) {
         try {
-          context.assertCurrent();
+          assertLive();
           const httpFetch = getTauriFetch();
           const response = await httpFetch(url, {
             method,
             headers: requestHeaders,
             body: body ? JSON.stringify(body) : undefined,
-            signal: context.signal,
+            signal: linked.signal,
           });
-          context.assertCurrent();
+          assertLive();
 
           // Handle 204 No Content
           if (response.status === 204) {
@@ -230,9 +262,10 @@ export function createApiClient(baseUrl: string) {
 
           if (method === 'HEAD') return null as T;
           const decoded = await readBoundedJson<T>(response, path, maxResponseBytes);
-          context.assertCurrent();
+          assertLive();
           return decoded;
         } catch (error) {
+          if (callerSignal?.aborted) throw abortError();
           context.assertCurrent();
           if (error && typeof error === 'object' && 'name' in error && error.name === 'SecurityError') {
             throw new AccessDeniedError(error as Error);
@@ -258,6 +291,7 @@ export function createApiClient(baseUrl: string) {
       // Should never reach here, but TypeScript needs it
       throw new NetworkError(lastError || new Error('Request failed'));
     } finally {
+      linked.dispose();
       context.close();
     }
   }
@@ -331,9 +365,10 @@ export function createApiClient(baseUrl: string) {
     async get<T>(
       path: string,
       params?: Record<string, string>,
-      headers?: Record<string, string>
+      headers?: Record<string, string>,
+      signal?: AbortSignal,
     ): Promise<T> {
-      return request<T>(path, { method: 'GET', params, headers });
+      return request<T>(path, { method: 'GET', params, headers, signal });
     },
 
     async getText(

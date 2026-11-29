@@ -60,4 +60,40 @@ describe('HTTP context fencing', () => {
     setApiBearerToken('session-b'); setApiBearerToken('session-a');
     response.resolve(new Response('{}')); await rejected;
   });
+
+  it('aborts the fetch when the caller signal aborts and stops retrying', async () => {
+    let fetchSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      fetchSignal = init.signal as AbortSignal;
+      fetchSignal.addEventListener('abort', () => reject(new Error('fetch aborted')));
+    }));
+    const caller = new AbortController();
+    const request = createApiClient('/api/v1').get('/notes/1', undefined, undefined, caller.signal);
+    const rejected = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    await Promise.resolve();
+    expect(fetchSignal?.aborted).toBe(false);
+    caller.abort();
+    await rejected;
+    expect(fetchSignal?.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('still aborts the fetch on context change when a caller signal is supplied', async () => {
+    let fetchSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      fetchSignal = init.signal as AbortSignal;
+      fetchSignal.addEventListener('abort', () => reject(new Error('fetch aborted')));
+    }));
+    const request = createApiClient('/api/v1').get('/notes/1', undefined, undefined, new AbortController().signal);
+    const rejected = expect(request).rejects.toMatchObject({ name: 'ContextChangedError' });
+    await Promise.resolve();
+    setApiBearerToken('session-b');
+    await rejected;
+    expect(fetchSignal?.aborted).toBe(true);
+  });
+  it('rejects without calling fetch when the caller signal is already aborted', async () => {
+    const caller = new AbortController(); caller.abort();
+    await expect(createApiClient('/api/v1').get('/notes/1', undefined, undefined, caller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

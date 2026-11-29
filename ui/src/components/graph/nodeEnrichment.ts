@@ -44,17 +44,21 @@ export function createFailureLogger(log: (message: string) => void = console.war
 
 /**
  * Optional call: resolves to `fallback` on any non-401 failure (reporting it),
- * rethrows 401 so the auth flow handles it.
+ * rethrows 401 so the auth flow handles it. When `signal` is aborted, a failure
+ * is a cancellation, not an unavailable resource: it is neither reported nor
+ * replaced by the fallback.
  */
 export async function optionalCall<T>(
   resource: string,
   call: () => Promise<T>,
   fallback: T,
   onFailure: (resource: string, error: unknown) => void,
+  signal?: AbortSignal,
 ): Promise<T> {
   try {
     return await call();
   } catch (error) {
+    if (signal?.aborted) throw new EnrichmentAbortedError();
     if (isUnauthorizedError(error)) throw error;
     onFailure(resource, error);
     return fallback;
@@ -62,40 +66,70 @@ export async function optionalCall<T>(
 }
 
 /**
- * Run `task` over `items` with at most `concurrency` in flight. Stops starting
- * new work once `signal` aborts (throws EnrichmentAbortedError) or any task
- * throws (first error is rethrown after in-flight tasks settle).
+ * Run `task` over `items` with at most `concurrency` in flight. The first
+ * failure (for example a 401) or an abort of `signal` rejects immediately,
+ * without waiting for in-flight siblings. The `signal` given to each task
+ * aborts on that failure or abort, so siblings can cancel their requests; their
+ * later settlements are ignored. No new work starts once the pool has settled.
  */
-export async function runBounded<I, O>(
+export function runBounded<I, O>(
   items: readonly I[],
-  task: (item: I, index: number) => Promise<O>,
+  task: (item: I, index: number, signal: AbortSignal) => Promise<O>,
   options: { concurrency?: number; signal?: AbortSignal } = {},
 ): Promise<O[]> {
   const { concurrency = ENRICHMENT_CONCURRENCY, signal } = options;
   const results = new Array<O>(items.length);
-  let next = 0;
-  let failure: { error: unknown } | null = null;
 
-  const worker = async () => {
-    while (!failure) {
-      if (signal?.aborted) {
-        failure = { error: new EnrichmentAbortedError() };
-        return;
-      }
-      const index = next++;
-      if (index >= items.length) return;
-      try {
-        results[index] = await task(items[index], index);
-      } catch (error) {
-        failure ??= { error };
-        return;
-      }
+  return new Promise<O[]>((resolve, reject) => {
+    const pool = new AbortController();
+    let settled = false;
+    let next = 0;
+    let active = 0;
+
+    const detach = () => signal?.removeEventListener('abort', onOuterAbort);
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      detach();
+      pool.abort();
+      reject(error);
+    };
+    function onOuterAbort() {
+      fail(new EnrichmentAbortedError());
     }
-  };
 
-  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, worker);
-  await Promise.all(workers);
-  if (failure) throw (failure as { error: unknown }).error;
-  if (signal?.aborted) throw new EnrichmentAbortedError();
-  return results;
+    if (signal?.aborted) return fail(new EnrichmentAbortedError());
+    signal?.addEventListener('abort', onOuterAbort, { once: true });
+    if (items.length === 0) {
+      settled = true;
+      detach();
+      return resolve(results);
+    }
+
+    const worker = async () => {
+      active++;
+      try {
+        while (!settled) {
+          const index = next++;
+          if (index >= items.length) return;
+          try {
+            results[index] = await task(items[index], index, pool.signal);
+          } catch (error) {
+            fail(error);
+            return;
+          }
+        }
+      } finally {
+        active--;
+        if (!settled && active === 0 && next >= items.length) {
+          settled = true;
+          detach();
+          resolve(results);
+        }
+      }
+    };
+
+    const count = Math.max(1, Math.min(concurrency, items.length));
+    for (let i = 0; i < count; i++) void worker();
+  });
 }

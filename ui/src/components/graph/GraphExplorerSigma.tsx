@@ -326,7 +326,11 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
     loadAbortRef.current = controller;
     const { signal } = controller;
     if (!rootNoteId) {
+      // No root: settle the empty state explicitly. This invocation owns the
+      // latest controller, so it must also clear a previous load's loading flag.
       setBaseGraphData({ nodes: [], edges: [], isV1: false });
+      setError(null);
+      setLoading(false);
       return;
     }
 
@@ -351,11 +355,13 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
             limit: 40,
             archived: false,
           });
+          if (signal.aborted) return null;
           const checks = await Promise.all(
             candidates
               .filter((c) => c.id !== excludeNoteId)
               .slice(0, 10)
               .map(async (c) => {
+                if (signal.aborted) return { noteId: c.id, degree: 0 };
                 try {
                   const links = await api.links.getLinks(c.id);
                   const degree = (links.outgoing?.length ?? 0) + (links.incoming?.length ?? 0);
@@ -373,13 +379,17 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
       };
 
       let response = await loadGraphForRoot(rootNoteId);
+      if (signal.aborted) return;
       let effectiveRootId = rootNoteId;
 
       // Pivot to most-connected node if root is isolated
       if ((response.edges?.length ?? 0) === 0 && (response.nodes?.length ?? 0) <= 1) {
         const connectedRoot = await findConnectedRoot(rootNoteId);
+        if (signal.aborted) return;
         if (connectedRoot && connectedRoot !== rootNoteId) {
-          response = await loadGraphForRoot(connectedRoot);
+          const pivoted = await loadGraphForRoot(connectedRoot);
+          if (signal.aborted) return;
+          response = pivoted;
           effectiveRootId = connectedRoot;
           setRootNoteId(connectedRoot);
         }
@@ -388,12 +398,14 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
       // Final fallback: load orphan notes
       if ((response.edges?.length ?? 0) === 0 && (response.nodes?.length ?? 0) <= 1) {
         try {
+          if (signal.aborted) return;
           const fallbackSummaries = await api.notes.list({
             sortBy: 'updated_at',
             sortOrder: 'desc',
             limit: Math.min(maxNodes, 150),
             archived: false,
           });
+          if (signal.aborted) return;
           if (fallbackSummaries.length > 1) {
             const deduped = new Map<string, { id: string; title: string; depth: number }>();
             deduped.set(effectiveRootId, {
@@ -441,16 +453,25 @@ export function GraphExplorer({ className, initialNoteId, onNoteSelect, external
         const logFailure = createFailureLogger();
         const noteDetails = await runBounded(
           normalized.nodes,
-          async (node, i) => {
+          async (node, i, taskSignal) => {
             if (!enrichIndices.has(i)) {
               return { detail: null, concepts: [] as { pref_label?: string }[] };
             }
-            const detail = await optionalCall('note detail', () => api.notes.get(node.id), null, logFailure);
+            const detail = await optionalCall(
+              'note detail',
+              () => api.notes.get(node.id, taskSignal),
+              null,
+              logFailure,
+              taskSignal,
+            );
+            // Cancelled (unmount, newer load, or sibling 401) while detail was pending.
+            if (taskSignal.aborted) throw new EnrichmentAbortedError();
             const concepts = await optionalCall(
               'note concepts',
-              () => api.concepts.getNoteConcepts(node.id),
+              () => api.concepts.getNoteConcepts(node.id, taskSignal),
               [] as { pref_label?: string }[],
               logFailure,
+              taskSignal,
             );
             return { detail, concepts };
           },

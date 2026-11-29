@@ -77,4 +77,35 @@ describe('runBounded', () => {
     }, { concurrency: 3 })).rejects.toMatchObject({ statusCode: 401 });
     expect(started.length).toBeLessThan(20);
   });
+
+  it('rejects promptly on a 401 and aborts a hung sibling', async () => {
+    let siblingSignal: AbortSignal | undefined;
+    const result = runBounded([0, 1], (n, _i, signal) => {
+      if (n === 0) {
+        siblingSignal = signal;
+        return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('abort'))));
+      }
+      return Promise.reject(apiError(401));
+    }, { concurrency: 2 });
+    await expect(result).rejects.toMatchObject({ statusCode: 401 });
+    expect(siblingSignal?.aborted).toBe(true);
+  });
+
+  it('rejects promptly on outer abort even when a task never settles', async () => {
+    const controller = new AbortController();
+    const result = runBounded([0], () => new Promise<never>(() => {}), { signal: controller.signal });
+    controller.abort();
+    await expect(result).rejects.toBeInstanceOf(EnrichmentAbortedError);
+  });
+});
+
+describe('optionalCall cancellation', () => {
+  it('treats a failure after abort as cancellation, not a fallback', async () => {
+    const controller = new AbortController();
+    const onFailure = vi.fn();
+    controller.abort();
+    await expect(optionalCall('c', () => Promise.reject(new Error('aborted')), null, onFailure, controller.signal))
+      .rejects.toBeInstanceOf(EnrichmentAbortedError);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
 });
