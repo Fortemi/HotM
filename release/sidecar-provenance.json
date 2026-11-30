@@ -1,30 +1,30 @@
 {
   "schema_version": 1,
   "source_repository": "Fortemi/fortemi",
-  "release_tag": "v2026.11.2",
-  "target_commitish": "89f2c86cd12f493d7666c304591bc71c9783b8fe",
-  "published_at": "2026-11-25T15:31:31Z",
-  "base_url": "https://git.integrolabs.net/Fortemi/fortemi/releases/download/v2026.11.2",
+  "release_tag": "v2026.9.10",
+  "target_commitish": "306bae55a41eff7e4f8b8349304765322865e6cc",
+  "published_at": "2026-09-17T21:48:06Z",
+  "base_url": "https://git.integrolabs.net/Fortemi/fortemi/releases/download/v2026.9.10",
   "assets": {
     "x86_64-unknown-linux-gnu": {
       "asset_name": "matric-api-x86_64-unknown-linux-gnu",
-      "sha256": "ce8f68135d165d0fc13b2d04ad8a5fe9a0d5f4b17ea578825f5a15dbddf1bee3",
-      "size": 77805496
+      "sha256": "1324696c9e849d3912718a6ca9f08c848b0db62e5ca0b1a19d65d9d5f3c78562",
+      "size": 77165360
     },
     "aarch64-unknown-linux-gnu": {
       "asset_name": "matric-api-aarch64-unknown-linux-gnu",
-      "sha256": "deb873abb9466dfed537bf57876d393a5c66e13851129d4422dc941a5c54d435",
-      "size": 70207120
+      "sha256": "d47ef83feec11956aba5def76af2a767b7abe293c9f6e58293edc08dd061c0a4",
+      "size": 70480600
     },
     "aarch64-apple-darwin": {
       "asset_name": "matric-api-aarch64-apple-darwin",
-      "sha256": "c08afbd69d7b9d8b143ef0ceb42377f63b2cd6537f1638792d4eb32a65f97235",
-      "size": 62335040
+      "sha256": "9ae4c030becb3d66a6e81cc43f0a16f2c9ccabb698c569fd8bcf81cb720b5993",
+      "size": 62914560
     },
     "x86_64-apple-darwin": {
       "asset_name": "matric-api-x86_64-apple-darwin",
-      "sha256": "40758b9315591b292b2143dbad33396051710f7718df417b6cc8f92191f65129",
-      "size": 67659052
+      "sha256": "86cc40da50d77f5ffc344b2fe4dc2b03e83301946655f1dfd702cbb0b49bf48c",
+      "size": 67505576
     }
   }
 }

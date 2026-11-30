@@ -25,9 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The packaged Fortemi sidecar is pinned to immutable Fortemi `v2026.11.2`
-  (`89f2c86cd12f493d7666c304591bc71c9783b8fe`) for Linux x86_64, Linux arm64,
-  macOS arm64 and macOS x86_64 (previously `v2026.9.10`).
 - POST and PATCH requests are never retried. PUT and DELETE retry only when the
   caller marks them idempotent. Access-denied responses fail at once (#338).
 
