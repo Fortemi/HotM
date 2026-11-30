@@ -1,0 +1,80 @@
+# HotM live asset receipt test database.
+#
+# Verbatim copy of Fortemi build/Dockerfile.testdb at
+# 4ce3849304c78033692aaf97124902fcc7f79444 (sha256 of the original file:
+# 5df2187e8783ca408f590615e2c4ddb833eb5d56dda1bb2ebcb6b3281b83ef57), used
+# with the pinned producer checkout as build context. The producer's own
+# recipe at older pins installs an unpinned PostGIS that no longer loads on
+# the pinned PostgreSQL 18.4 base, so the receipt database never became
+# ready (HotM 2026.11.1 release, job 261261). The base image digest and
+# build/init-extensions.sh are identical at both revisions.
+# Refresh this copy when Fortemi changes its testdb recipe or base digest.
+
+# Fortémi Test Database Image
+#
+# PostgreSQL 18 with pgvector + PostGIS for CI/CD testing.
+# Combines extensions needed for matric-memory migrations.
+#
+# Usage:
+#   docker build -f build/Dockerfile.testdb -t matric-testdb:local .
+#   docker run -d -e POSTGRES_PASSWORD=matric matric-testdb:local
+#
+# Extensions included:
+#   - pgvector: Vector similarity search (from base image)
+#   - PostGIS: Spatial queries for provenance tracking
+#   - pg_trgm: Trigram search (built into PostgreSQL)
+#
+# Note: pg_bigm (CJK bigram search) requires external repos and is optional.
+# The application gracefully falls back to pg_trgm when pg_bigm is unavailable.
+
+FROM pgvector/pgvector:pg18@sha256:12a379b47ad65289572ea0756efc11b7c241a6662833e8af7038cd3b73d647e0
+
+LABEL org.opencontainers.image.title="fortemi-testdb"
+LABEL org.opencontainers.image.description="PostgreSQL 18 with pgvector + PostGIS for Fortémi testing"
+LABEL org.opencontainers.image.source="https://github.com/fortemi/fortemi"
+
+# PostGIS must match the PostgreSQL minor in the pinned base image (18.4).
+# PGDG's newest PostGIS builds target later 18.x minors and fail to load on
+# 18.4 (undefined symbol heap_datum_check), so pin the last compatible build.
+# Bump together with the base digest (#1344).
+ARG POSTGIS_VERSION=3.6.4+dfsg-2.pgdg12+1
+
+# Pin PDF tools to the bookworm-security version available for the base image.
+ARG POPPLER_VERSION=22.12.0-2+deb12u3
+
+# Install PostgreSQL extensions needed for full migration support
+# The pinned base supplies PGDG's signed-by keyring (fingerprint
+# B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8). Only the exact PostGIS pins
+# may use the archive; other packages keep their existing sources (#1345).
+# The archive is HTTPS-only (HTTP redirects), and the pinned base image ships
+# without ca-certificates, so install them before adding the archive source.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && printf '%s\n' 'deb [ signed-by=/usr/local/share/keyrings/postgres.gpg.asc ] https://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main' \
+        > /etc/apt/sources.list.d/pgdg-archive.list \
+    && printf 'Package: postgresql-18-postgis-3 postgresql-18-postgis-3-scripts\nPin: version %s\nPin-Priority: 990\n\nPackage: *\nPin: origin "apt-archive.postgresql.org"\nPin-Priority: -1\n' "${POSTGIS_VERSION}" \
+        > /etc/apt/preferences.d/pgdg-archive \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    # PostGIS for spatial queries (prov:atLocation)
+    postgresql-18-postgis-3=${POSTGIS_VERSION} \
+    postgresql-18-postgis-3-scripts=${POSTGIS_VERSION} \
+    # PDF text extraction for PdfTextAdapter tests
+    poppler-utils=${POPPLER_VERSION} \
+    && rm /etc/apt/sources.list.d/pgdg-archive.list /etc/apt/preferences.d/pgdg-archive \
+    && rm -rf /var/lib/apt/lists/*
+
+# Auto-create extensions on database initialization.
+# The 000- prefix ensures this runs before any other init scripts.
+# Extensions are created as superuser (postgres) by the entrypoint.
+# Set the mode explicitly: COPY keeps the checkout's file mode, and a
+# group-restricted checkout (0770) leaves the script unreadable to postgres.
+COPY --chmod=0755 build/init-extensions.sh /docker-entrypoint-initdb.d/000-init-extensions.sh
+
+# Increase max_locks_per_transaction for archive schema tests.
+# Each archive create/drop acquires locks on ~41 tables + indexes.
+# With 15 parallel tests, the default (64) is easily exhausted.
+CMD ["postgres", "-c", "max_locks_per_transaction=256"]
+
+# Note: pg_bigm is not available in standard Debian repos.
+# CJK search falls back to pg_trgm which is built into PostgreSQL.
+# For pg_bigm support, use a custom image or compile from source:
+# https://github.com/pgbigm/pg_bigm

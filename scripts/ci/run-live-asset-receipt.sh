@@ -129,7 +129,9 @@ if [[ -z "${DATABASE_URL}" ]]; then
   )"
   DATABASE_URL="postgres://${DB_USER}:${DB_PASSWORD}@127.0.0.1:${DB_PORT}/${DB_NAME}"
 
-  docker build -q -f "${FORTEMI_DIR}/build/Dockerfile.testdb" \
+  # HotM-owned copy of Fortemi's reproducible testdb recipe; the producer
+  # checkout remains the build context (see ci/live-receipt-testdb.Dockerfile).
+  docker build -q -f "${ROOT_DIR}/ci/live-receipt-testdb.Dockerfile" \
     -t "${DB_IMAGE}" "${FORTEMI_DIR}" >/dev/null
   DB_IMAGE_BUILT=true
   docker run -d --name "${DB_CONTAINER}" \
@@ -149,7 +151,11 @@ if [[ -z "${DATABASE_URL}" ]]; then
     fi
     sleep 1
   done
-  [[ "${db_ready}" == "true" ]]
+  if [[ "${db_ready}" != "true" ]]; then
+    echo "Live receipt test database did not become ready; container log tail:" >&2
+    docker logs --tail 40 "${DB_CONTAINER}" >&2 2>&1 || true
+    exit 1
+  fi
 else
   EXTERNAL_DB_PASSWORD="$(
     node -e '

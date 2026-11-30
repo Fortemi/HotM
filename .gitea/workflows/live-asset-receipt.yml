@@ -12,6 +12,7 @@ on:
       - 'ui/scripts/verify-live-asset-*.test.js'
       - 'release/live-asset-receipt-sidecar-provenance.json'
       - 'scripts/ci/run-live-asset-receipt.sh'
+      - 'ci/live-receipt-testdb.Dockerfile'
       - '.gitea/workflows/live-asset-receipt.yml'
   workflow_dispatch: {}
 

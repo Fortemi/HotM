@@ -86,6 +86,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   builder swap policy to an owned systemd scope (#329).
 - Reuse bounded npm, Cargo and image caches; cache failures stay optional
   (Fortemi#1309).
+- Build the live asset receipt's test database from a HotM-owned copy of
+  Fortemi's pinned-PostGIS testdb recipe. The producer's older recipe installs an
+  unpinned PostGIS that no longer loads on its PostgreSQL 18.4 base. On a
+  readiness failure the receipt now prints the database log tail.
 
 ## [2026.9.6] - 2026-09-19
 
